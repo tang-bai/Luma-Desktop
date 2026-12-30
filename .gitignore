@@ -1,0 +1,7 @@
+.tools/
+src/bin/
+src/obj/
+dist/
+*.apk
+__pycache__/
+*.pyc

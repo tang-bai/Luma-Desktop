@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>luma.ico</ApplicationIcon>
+    <Version>1.5.4</Version>
+    <Product>Luma Desktop</Product>
+    <Authors>Luma Desktop</Authors>
+    <Description>Windows Jellyfin Desktop Client</Description>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24"/>
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24"/>
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.9"/>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.9"/>
+    <Content Include="../.tools/mpv/libmpv-2.dll" Link="libmpv-2.dll" CopyToOutputDirectory="PreserveNewest"/>
+    <PackageReference Include="SQLitePCLRaw.bundle_winsqlite3" Version="2.1.11"/>
+    <Content Include="logo.png" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="assets/a4k/*.glsl;assets/a4k/*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="luma.ico" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>
+
+
+
+
+
