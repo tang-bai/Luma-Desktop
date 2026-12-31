@@ -31,10 +31,12 @@ partial class MainWindow
         if(restart)item=item with{UserData=new State()};
         await Play(item,file:path);
     }
-    Task DownloadPage()
+    async Task DownloadPage()
     {
-        FullPage(true);
         var ct=page.Token;
+        await vm.PendingPolicy;
+        if(ct.IsCancellationRequested)return;
+        FullPage(true);
         var header=Header("离线下载",SymbolBtn("cache","管理图片缓存",()=>Go(CachePage),18,Dim));
         header.Margin=new(header.Margin.Left,header.Margin.Top,header.Margin.Right,8);
 
@@ -48,7 +50,7 @@ partial class MainWindow
             var errBody=Stack(14,header,errCard,DownloadLocation(),
                 T("下载磁盘已断开时，请先恢复连接并重试。",13,Dim,false,2));errBody.MaxWidth=900;
             ShowPage(errBody);
-            return Task.CompletedTask;
+            return;
         }
 
         var total=T("0 / 0 已完成",24,Ink,true);
@@ -69,7 +71,7 @@ partial class MainWindow
         foreach(var b in new[]{pauseAll,resumeAll}){b.FontSize=13;b.Padding=new(14,7);}
 
         var hostBadge=PillTag($"{Api.Account.Name}  ·  {new Uri(Api.Account.Root).Authority}",
-            PrefPrimary,PrefTint(.14),Luma.Theme.WithAlpha(AccentColor,65),11.5);
+            PrefPrimary,PrefTint(.14),Luma.Theme.WithAlpha(AccentColor,65),12);
         hostBadge.HorizontalAlignment=HorizontalAlignment.Left;
         var retryFailed=SecondaryBtn("重试失败项",()=>{
             if(!CheckDownloadAccess())return;
@@ -103,7 +105,7 @@ partial class MainWindow
         {
             var id=e.Item.Id;
             var label=T("",13,Dim,false,3);
-            var name=T(e.Item.Title,15.5,Ink,true,2);
+            var name=T(e.Item.Title,16,Ink,true,2);
             var progress=new ProgressBar{
                 Height=4,MinWidth=0,Maximum=100,
                 CornerRadius=new(2),
@@ -116,7 +118,7 @@ partial class MainWindow
                 Padding=new(8,3),
                 VerticalAlignment=VerticalAlignment.Center
             };
-            var statusText=T("",11.5,Ink,true);
+            var statusText=T("",12,Ink,true);
             statusChip.Child=statusText;
 
             var action=PrimaryBtn("",()=>_=Safe(async()=>{
@@ -243,6 +245,5 @@ partial class MainWindow
         refresh.Tick+=(_,_)=>Refresh();
         ct.Register(refresh.Stop);
         Refresh();refresh.Start();
-        return Task.CompletedTask;
     }
 }

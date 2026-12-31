@@ -13,6 +13,13 @@ Luma Desktop 是面向 Windows 10 / 11 x64 的独立 Jellyfin 桌面客户端。
 - bloc97 Anime4K v3.2 / v4.0，两个 AutoDownscalePre 文件采用 Unlicense，其余六个文件采用 MIT。上游 https://github.com/bloc97/Anime4K
 - AMD FidelityFX Super Resolution v1.0.2，agyild 移植的 mpv 亮度平面版本，文件内含 AMD 许可。上游 https://github.com/GPUOpen-Effects/FidelityFX-FSR
 
+### 内置字体
+
+随包通过 AvaloniaResource 嵌入以下静态 TTF 字体（`src/assets/fonts/`）：
+
+- **Inter 3.19**（Regular / Medium / SemiBold）：采用 **SIL Open Font License 1.1**，见 `licenses/Inter-OFL.txt`。上游 https://github.com/rsms/inter
+- **MiSans**（Regular / Medium / Semibold）：小米科技有限责任公司发布，**允许个人与商业免费使用**，见 `licenses/MiSans-License.txt`。来源 `https://cdn.cnbj1.fds.api.mi-img.com/vipmlmodel/font/MiSans/MiSans.zip`
+
 完整构建清单与二进制 SHA-256 见 `licenses/BUILD-MANIFEST.txt`；GPLv3 对应源码书面要约与可复现构建指南见 `SOURCE-OFFER.md`。
 
 ---

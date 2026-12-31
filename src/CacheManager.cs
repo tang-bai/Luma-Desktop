@@ -135,7 +135,7 @@ partial class MainWindow
         var ct=page.Token;
 
         var total=T("正在统计…",28,Ink,true);
-        var stats=T("",13.5,Dim,false,3);
+        var stats=T("",13,Dim,false,3);
         var meter=new ProgressBar{
             Minimum=0,Maximum=100,Height=4,MinWidth=0,
             CornerRadius=new(2),
@@ -149,16 +149,16 @@ partial class MainWindow
             meter,
             stats),12,new(22,20));
 
-        var message=T("",13.5,Dim,false,3);
+        var message=T("",13,Dim,false,3);
         var capacity=new ComboBox{
             Name="ArtCacheLimit",
             ItemsSource=ArtLimits.Select(v=>v switch{
                 0=>"关闭自动清理",>=1024=>$"{v/1024} GB",_=>$"{v} MB"}).ToArray(),
             SelectedIndex=Array.IndexOf(ArtLimits,ArtLimit),
             MinWidth=124,
-            FontSize=13.5
+            FontSize=13
         };
-        var hint=T("",12.5,InkMuted,false,4);
+        var hint=T("",12,InkMuted,false,4);
         var memoryInfo=T("",13,Dim,false,3);
         var release=SecondaryBtn("释放内存缓存",()=>{});
         release.Name="ClearMemoryArt";
@@ -181,7 +181,7 @@ partial class MainWindow
         var disk=new ToggleSwitch{Name="UseDiskArt",IsChecked=DiskCache,OnContent="开启",OffContent="关闭"};
         var expired=SecondaryBtn("清理过期图片",()=>{});
         expired.Name="ClearExpiredArt";
-        expired.FontSize=13.5;
+        expired.FontSize=14;
         expired.Padding=new(14,8);
 
         var dangerColor=light?Color.Parse("#DC2626"):Color.Parse("#F87171");
@@ -190,7 +190,7 @@ partial class MainWindow
         var clear=new MotionButton(this){
             Name="ClearAllArt",
             Content="清空图片缓存",
-            FontSize=13.5,
+            FontSize=14,
             FontWeight=FontWeight.Medium,
             Foreground=StatusDanger,
             Background=dangerRestBg,
@@ -313,23 +313,23 @@ partial class MainWindow
         };
 
         var controlsCard=SurfaceCard(Stack(0,
-            new Border{Padding=new(20,16),Child=Pair(Stack(4,T("磁盘缓存",14.5,Ink,true),
-                T("关闭后不再从磁盘加载或保存图片。已有文件仍可清理。",12.5,InkMuted,false,4)),disk)},
+            new Border{Padding=new(20,16),Child=Pair(Stack(4,T("磁盘缓存",14,Ink,true),
+                T("关闭后不再从磁盘加载或保存图片。已有文件仍可清理。",12,InkMuted,false,4)),disk)},
             HairlineDivider(),
-            new Border{Padding=new(20,16),Child=Pair(Stack(4,T("图片有效期",14.5,Ink,true),
-                T("从写入时开始计算，过期后重新请求。",12.5,InkMuted,false,3)),days)},
+            new Border{Padding=new(20,16),Child=Pair(Stack(4,T("图片有效期",14,Ink,true),
+                T("从写入时开始计算，过期后重新请求。",12,InkMuted,false,3)),days)},
             HairlineDivider(),
             new Border{
                 Padding=new(20,16),
-                Child=Pair(Stack(4,T("自动清理上限",14.5,Ink,weight:FontWeight.Medium),hint),capacity)
+                Child=Pair(Stack(4,T("自动清理上限",14,Ink,weight:FontWeight.Medium),hint),capacity)
             },
             HairlineDivider(),
             new Border{
                 Padding=new(20,16),
                 Child=Stack(12,
                     Stack(4,
-                        T("手动清理",14.5,Ink,weight:FontWeight.Medium),
-                        T("清空时会移除本机所有账户的磁盘和内存图片缓存，保留已下载视频。",12.5,InkMuted,false,4)),
+                        T("手动清理",14,Ink,weight:FontWeight.Medium),
+                        T("清空时会移除本机所有账户的磁盘和内存图片缓存，保留已下载视频。",12,InkMuted,false,4)),
                     actions,
                     message)
             }),12,new(0));
@@ -337,8 +337,8 @@ partial class MainWindow
         var header=Header("图片缓存",refresh);
         header.Margin=new(header.Margin.Left,header.Margin.Top,header.Margin.Right,8);
         var memoryCard=SurfaceCard(Stack(10,
-            Pair(Stack(4,T("图片内存缓存",14.5,Ink,true),memoryInfo),memory),
-            T("保留最近浏览的压缩图片，减少回滚时的读取。此上限不包括界面已解码的图片和播放器。",12.5,InkMuted,false,4),
+            Pair(Stack(4,T("图片内存缓存",14,Ink,true),memoryInfo),memory),
+            T("保留最近浏览的压缩图片，减少回滚时的读取。此上限不包括界面已解码的图片和播放器。",12,InkMuted,false,4),
             release),12,new(20,16));
         MemoryStats();
         var content=Stack(16,header,summary,controlsCard,memoryCard);

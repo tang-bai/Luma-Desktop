@@ -103,7 +103,12 @@ HOOK=r"""
                         if(managed>baseline+48*1048576)throw new Exception("managed growth");
                     }
                 }
-                if(weak.Take(45).Count(r=>r.IsAlive)>3)throw new Exception("controls retained");
+                // A bounded pool intentionally retains detached cards within a wall.
+                // Verify their identity changes, then check collection after navigation.
+                foreach(var card in w.Children.OfType<StackPanel>()){
+                    var name=Avalonia.Automation.AutomationProperties.GetName(Open((int)card.Tag!));
+                    if(name!="影片 "+card.Tag)throw new Exception("stale card "+name);
+                }
                 double saved=scroll.Offset.Y;
                 await w.Downloads("test");
                 await Until(()=>scroll.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Name=="DownloadSelectionCount"),"batch picker");
@@ -117,6 +122,8 @@ HOOK=r"""
                 await Until(()=>Wall()?.ActiveCards>0&&Math.Abs(scroll.Offset.Y-saved)<3,"deep back");
                 w=Wall()!;
                 await Until(()=>w.Children.OfType<StackPanel>().Any(c=>c.TranslatePoint(default,scroll) is Point pt&&pt.Y>=0&&pt.Y<scroll.Viewport.Height),"deep card");
+                GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();
+                if(weak.Take(45).Count(r=>r.IsAlive)>3)throw new Exception("old wall controls retained");
                 Log($"PASS deep return, peak {peak} cards, collected old controls");
                 var slow=w.Reset("Items?slow=1");
                 await Task.Delay(70);

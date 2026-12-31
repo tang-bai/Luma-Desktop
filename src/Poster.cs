@@ -39,7 +39,7 @@ partial class MainWindow
         StartPoint=new(.5,0,RelativeUnit.Relative),EndPoint=new(.5,1,RelativeUnit.Relative),
         GradientStops=new(){new(Color.Parse(top),0),new(Color.Parse(bottom),1)}};
     static Border Chip(string text,string color="#FFFFFF",string background="#D711131D",string? border=null){
-        var label=T(text,10.5,B(color),false,1,FontWeight.SemiBold);
+        var label=T(text,11,B(color),false,1,FontWeight.SemiBold);
         label.HorizontalAlignment=HorizontalAlignment.Center;
         return new Border{
             Background=B(background),
@@ -99,39 +99,20 @@ partial class MainWindow
         return $"剩余 {remaining} 分钟  ·  已看 {percent}%";
     }
 
-    sealed class FrostedAction
+    sealed class PosterCard:StackPanel
     {
-        public required Button Button;
-        public Control? Content;
-        public IBrush BaseBg=Brushes.Transparent;
-        public IBrush HoverBg=Brushes.Transparent;
-        public IBrush BaseBorder=Brushes.Transparent;
-        public IBrush HoverBorder=Brushes.Transparent;
-        public bool PointerOver;
-        public Action? Refresh;
-        public Action? RefreshContent;
-
-        public void SetContent(Control content){
-            if(ReferenceEquals(Content,content))return;
-            Content=content;
-            RefreshContent?.Invoke();
-        }
-        public void SetPalette(IBrush bg,IBrush hoverBg,IBrush border,IBrush hoverBorder){
-            BaseBg=bg;HoverBg=hoverBg;BaseBorder=border;HoverBorder=hoverBorder;
-            Refresh?.Invoke();
-        }
+        public Action<Item,DateTimeOffset?> Rebind=null!;
+        public Func<bool> CanRecycle=null!;
     }
 
-    Control Card(Item item,bool wide=false,bool history=false)
+    PosterCard Card(Item item,bool wide=false,bool history=false,DateTimeOffset? playedAt=null)
     {
         var api=Api;
         var ct=page.Token;
         var state=PosterStatus(item);
         var style=pageStyle;
         var mode=pageMode;
-        var accentColor=AccentColor;
         var accent=Accent;
-        var accentInk=AccentInk;
         var isLight=light;
         var info=PosterInfo.From(item.MediaStreams);
         var radius=new CornerRadius(Luma.Theme.RadiusMd);
@@ -139,7 +120,7 @@ partial class MainWindow
         var cover=new Grid{Height=wide?125:195,Background=Shade("#1C1F28","#0E1015")};
         var fallbackIcon=Glyph("movie",wide?24:26,B("#6B7280"));
         fallbackIcon.Opacity=0.75;
-        var fallbackTitle=T(item.Name,wide?14:13.5,B("#E5E7EB"),true,2);
+        var fallbackTitle=T(item.Name,wide?14:13,B("#E5E7EB"),true,2);
         fallbackTitle.TextAlignment=TextAlignment.Center;
         var fallbackType=T(item.Type=="Series"?"剧集":item.Type=="Episode"?"单集":"电影",11,B("#9CA3AF"));
         fallbackType.TextAlignment=TextAlignment.Center;
@@ -147,22 +128,26 @@ partial class MainWindow
         fallback.Margin=new(12);fallback.VerticalAlignment=VerticalAlignment.Center;
         fallback.HorizontalAlignment=HorizontalAlignment.Center;
         cover.Children.Add(fallback);
-        // A wide episode card should show its own still before the series backdrop.
-        string? episodeImage=null;
-        if(wide && item.Type=="Episode" && item.ImageTags is { } tags){
-            if(tags.ContainsKey("Primary"))episodeImage="Primary";
-            else if(tags.ContainsKey("Thumb"))episodeImage="Thumb";
-        }
         bool historyEpisode=history&&item.Type=="Episode";
-        var coverArt=Art(item,wide && episodeImage==null,wide?720:480,episodeImage,historyEpisode:historyEpisode);
-        if(MotionEnabled){
-            coverArt.RenderTransformOrigin=RelativePoint.Center;
-            coverArt.RenderTransform=Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
-            EnsureTransitions(coverArt,new Avalonia.Animation.TransformOperationsTransition{
-                Property=RenderTransformProperty,Duration=TimeSpan.FromMilliseconds(220),
-                Easing=new Avalonia.Animation.Easings.CubicEaseOut()
-            });
+        Image MakeArt(){
+            string? episodeImage=null;
+            if(wide&&item.Type=="Episode"&&item.ImageTags is { } tags){
+                if(tags.ContainsKey("Primary"))episodeImage="Primary";
+                else if(tags.ContainsKey("Thumb"))episodeImage="Thumb";
+            }
+            if(historyEpisode)episodeImage??="Primary";
+            var image=Art(item,wide&&episodeImage==null,wide?720:480,episodeImage);
+            if(MotionEnabled){
+                image.RenderTransformOrigin=RelativePoint.Center;
+                image.RenderTransform=Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
+                EnsureTransitions(image,new Avalonia.Animation.TransformOperationsTransition{
+                    Property=RenderTransformProperty,Duration=TimeSpan.FromMilliseconds(220),
+                    Easing=new Avalonia.Animation.Easings.CubicEaseOut()
+                });
+            }
+            return image;
         }
+        var coverArt=MakeArt();
         cover.Children.Add(coverArt);
         cover.Children.Add(new Border{Background=Shade("#00000000","#4D000000"),IsHitTestVisible=false});
 
@@ -184,7 +169,7 @@ partial class MainWindow
                 Background=B("#D90B0C0F"),
                 BorderBrush=B("#26FFFFFF"),
                 BorderThickness=new(1),
-                Child=Glyph(path,11.5,fg)
+                Child=Glyph(path,12,fg)
             };
             icon.SetValue(AutomationProperties.NameProperty,label);
             badges.Children.Add(icon);
@@ -202,6 +187,7 @@ partial class MainWindow
             if((!AndroidLayout||mode=="详细")&&style.Quality&&info.Quality!=null)topLabels.Children.Add(Chip(info.Quality,"#F3F4F6","#CC0B0C0F","#24FFFFFF"));
             if(style.Quality&&info.Range!=null)topLabels.Children.Add(Chip(info.Range,"#16120A","#E6F0C55E","#33FFFFFF"));
             if(style.Rating&&item.CommunityRating>0)rating.Children.Add(Chip($"★ {item.CommunityRating:0.0}","#F5C451","#CC0B0C0F","#40F5C451"));
+            if(item.RottenTomatoesScore is int rt)rating.Children.Add(Chip($"🍅 {rt}%","#FF6347","#CC0B0C0F","#40FF6347"));
             if(mode=="详细"){
                 if(style.Audio&&info.Audio!=null)topLabels.Children.Add(Chip(info.Audio,"#64B8AE","#CC0B0C0F","#3364B8AE"));
                 if(style.Audio&&!string.IsNullOrEmpty(info.Languages))lowerLabels.Children.Add(Chip(info.Languages,"#E5E7EB","#CC0B0C0F","#24FFFFFF"));
@@ -254,12 +240,20 @@ partial class MainWindow
         meta.Margin=new(4,2,4,0);meta.TextAlignment=TextAlignment.Left;
         if(AndroidLayout)title.TextAlignment=meta.TextAlignment=TextAlignment.Center;
         var box=new Border{CornerRadius=radius,ClipToBounds=true,Child=cover};
-        var stack=Stack(0,box,title,meta);stack.Width=wide?230:130;stack.Margin=new(0,0,10,4);
+        Control details=meta;
+        TextBlock? historyTime=null;
+        if(history){
+            historyTime=T(playedAt?.ToLocalTime().ToString("HH:mm")??"",13,InkMuted);
+            historyTime.Margin=new(6,2,4,0);
+            historyTime.IsVisible=playedAt.HasValue;
+            details=Pair(meta,historyTime);
+        }
+        var stack=new PosterCard{Width=wide?230:130,Margin=new(0,0,10,4),Children={box,title,details}};
         stack.SizeChanged+=(_,_)=>{
             if(stack.Bounds.Width<=0)return;
             cover.Height=Math.Round(stack.Bounds.Width*(wide?9d/16:1.5));
             title.FontSize=stack.Bounds.Width<115?15:17;
-            meta.FontSize=stack.Bounds.Width<115?13:14.5;
+            meta.FontSize=stack.Bounds.Width<115?13:14;
         };
 
         async Task Toggle(bool isFavorite){
@@ -276,84 +270,48 @@ partial class MainWindow
             }
         }
 
-        FrostedAction GlassBtn(double size,Func<Task> action){
-            var holder=new FrostedAction{Button=new Button()};
-            var btn=new MotionButton(this){
-                Width=size,Height=size,CornerRadius=new(size/2),Padding=default,
-                Background=Brushes.Transparent,BorderThickness=new(0),
-                Cursor=new Cursor(StandardCursorType.Hand),
-                HorizontalContentAlignment=HorizontalAlignment.Center,
-                VerticalContentAlignment=VerticalAlignment.Center,
-                Template=new Avalonia.Controls.Templates.FuncControlTemplate<Button>((ctrl,_)=>{
-                    var surface=new Border{
-                        CornerRadius=new(size/2),
-                        BorderThickness=new(1),
-                    };
-                    void ApplyVisual(){
-                        surface.Background=holder.PointerOver&&ctrl.IsEnabled?holder.HoverBg:holder.BaseBg;
-                        surface.BorderBrush=holder.PointerOver&&ctrl.IsEnabled?holder.HoverBorder:holder.BaseBorder;
-                        surface.Opacity=ctrl.IsEnabled?1:0.55;
-                    }
-                    void SyncContent(){
-                        var next=holder.Content;
-                        if(!ReferenceEquals(surface.Child,next))surface.Child=next;
-                    }
-                    void OnProp(object? _,AvaloniaPropertyChangedEventArgs e){
-                        if(e.Property==InputElement.IsEnabledProperty)ApplyVisual();
-                    }
-                    void OnEnter(object? _,PointerEventArgs __){holder.PointerOver=true;ApplyVisual();}
-                    void OnExit(object? _,PointerEventArgs __){holder.PointerOver=false;ApplyVisual();}
-                    holder.Refresh=ApplyVisual;
-                    holder.RefreshContent=SyncContent;
-                    surface.AttachedToVisualTree+=(_,_)=>{
-                        ctrl.PropertyChanged+=OnProp;
-                        ctrl.PointerEntered+=OnEnter;
-                        ctrl.PointerExited+=OnExit;
-                        holder.Refresh=ApplyVisual;
-                        holder.RefreshContent=SyncContent;
-                        SyncContent();
-                        ApplyVisual();
-                    };
-                    surface.DetachedFromVisualTree+=(_,_)=>{
-                        ctrl.PropertyChanged-=OnProp;
-                        ctrl.PointerEntered-=OnEnter;
-                        ctrl.PointerExited-=OnExit;
-                        holder.PointerOver=false;
-                        if(holder.Refresh==ApplyVisual)holder.Refresh=null;
-                        if(holder.RefreshContent==SyncContent)holder.RefreshContent=null;
-                        surface.Child=null;
-                    };
-                    SyncContent();
-                    ApplyVisual();
-                    AnimateButton(ctrl,surface,icon:true);
-                    return surface;
-                })
-            };
-            holder.Button=btn;
-            btn.Click+=(_,_)=>_=Safe(action);
-            return holder;
-        }
-
-        var playGlass=GlassBtn(44,()=>StartItem(Current()));
-        var play=playGlass.Button;
-        var playGlyph=Glyph("play_filled",20,Brushes.White);
+        var menu=new ContextMenu();
+        var playGlyph=HudIcon("play_filled",20);
         playGlyph.Margin=new(2,0,0,0);
-        playGlass.SetContent(playGlyph);
-        playGlass.SetPalette(B("#BF101218"),B("#DD1B1F29"),B("#40FFFFFF"),B("#6BFFFFFF"));
-
-        var likeGlass=GlassBtn(28,()=>Toggle(true));
-        var doneGlass=GlassBtn(28,()=>Toggle(false));
-        var like=likeGlass.Button;
-        var done=doneGlass.Button;
-
-        var controls=wide?Row(10,like,play,done):Stack(10,play,Row(8,like,done));
+        var play=GlassButton(playGlyph,"播放",()=>_=Safe(()=>StartItem(Current())),
+            48,48,12,B("#BD000000"),B("#ED000000"));
+        play.Name="PosterPlay";
         play.HorizontalAlignment=HorizontalAlignment.Center;
-        controls.HorizontalAlignment=HorizontalAlignment.Center;controls.VerticalAlignment=VerticalAlignment.Center;
-        if(!wide)controls.Margin=new(0,12,0,0);
+        play.VerticalAlignment=VerticalAlignment.Center;
+
+        var check=HudIcon("poster_check",18);
+        var heart=HudIcon("liked",19);
+        var done=GlassButton(check,"已观看",()=>_=Safe(()=>Toggle(false)),32,32,8);
+        var like=GlassButton(heart,"收藏",()=>_=Safe(()=>Toggle(true)),32,32,8);
+        var more=GlassButton(HudIcon("poster_more",18),"更多操作",()=>{
+            PopulateMenu();
+            menu.Open(stack);
+        },32,32,8);
+        done.Name="PosterWatched";like.Name="PosterFavorite";more.Name="PosterMore";
+        var actionsRow=Row(2,done,like,more);
+        actionsRow.HorizontalAlignment=HorizontalAlignment.Right;
+        actionsRow.VerticalAlignment=VerticalAlignment.Bottom;
+        void LayoutActions(){
+            var size=cover.Bounds.Size;
+            if(size.Width<=0||size.Height<=0)return;
+            var actionSize=Math.Clamp(Math.Floor(Math.Min((size.Width-12)/3,size.Height*.25)),22,36);
+            foreach(var action in actionsRow.Children)action.Width=action.Height=actionSize;
+            actionsRow.Margin=new(0,0,size.Width<140?3:7,10);
+            var side=Math.Clamp(Math.Round(Math.Min(size.Width*.38,size.Height*.34)),32,78);
+            play.Width=play.Height=side;
+            // Keep the hit boxes separate even on compact landscape cards.
+            play.Margin=new(0,0,0,Math.Max(0,side+2*(actionSize+13)-size.Height));
+            playGlyph.Width=playGlyph.Height=Math.Clamp(Math.Round(side*.34),15,24);
+            var icon=Math.Clamp(Math.Round(actionSize*.58),14,21);
+            heart.Width=heart.Height=check.Width=check.Height=icon;
+        }
+        cover.SizeChanged+=(_,_)=>LayoutActions();
         var hover=new Grid{Opacity=0,IsHitTestVisible=false,
             Transitions=MotionEnabled?new Transitions{new DoubleTransition{Property=OpacityProperty,Duration=TimeSpan.FromMilliseconds(140)}}:null};
-        hover.Children.Add(new Border{IsHitTestVisible=false,Background=Shade("#18000000","#7A000000")});
-        hover.Children.Add(controls);cover.Children.Add(hover);
+        hover.Children.Add(new Border{IsHitTestVisible=false,Background=Shade("#79000000","#AD000000")});
+        hover.Children.Add(play);
+        hover.Children.Add(actionsRow);
+        cover.Children.Add(hover);
 
         var frameBorder=new Border{
             CornerRadius=radius,BorderThickness=new(1),
@@ -370,13 +328,16 @@ partial class MainWindow
         cover.Children.Add(rim);
 
         void Highlight(bool on){
-            play.Focusable=like.Focusable=done.Focusable=on;
+            play.Focusable=like.Focusable=done.Focusable=more.Focusable=on;
+            badges.Opacity=remainingBadge.Opacity=on?0:1;
             hover.Opacity=on?1:0;hover.IsHitTestVisible=on;rim.Opacity=on?1:0;bottom.Opacity=on?0:1;
             if(MotionEnabled)coverArt.RenderTransform=Avalonia.Media.Transformation.TransformOperations.Parse(on?"scale(1.03)":"scale(1)");
         }
         Highlight(false);
+        bool keyboardFocus=false;
         cover.PointerEntered+=(_,_)=>Highlight(true);
-        cover.PointerExited+=(_,_)=>Highlight(cover.IsKeyboardFocusWithin);
+        cover.PointerExited+=(_,_)=>Highlight(keyboardFocus&&cover.IsKeyboardFocusWithin);
+        cover.GotFocus+=(_,e)=>keyboardFocus=e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional;
         click.GotFocus+=(_,e)=>{
             if(e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional){
                 rim.BorderBrush=Accent;rim.BorderThickness=new(3);
@@ -395,19 +356,6 @@ partial class MainWindow
         string FavoriteLabel()=>state.Value.IsFavorite?"取消收藏":"添加收藏";
         string WatchedLabel()=>state.Value.Played?"标为未观看":"标为已观看";
         string PlayLabel()=>state.Value.PlaybackPositionTicks>0?"继续播放":"立即播放";
-
-        var inactiveBg=B("#B8101218");
-        var inactiveHoverBg=B("#D91C202A");
-        var inactiveBorder=B("#33FFFFFF");
-        var inactiveHoverBorder=B("#59FFFFFF");
-        var favActiveBg=B("#CC1A160D");
-        var favActiveHoverBg=B("#E0262013");
-        var favActiveBorder=B("#80F5C451");
-        var favActiveHoverBorder=B("#B3F5C451");
-        var doneActiveBg=Luma.Theme.WithAlpha(accentColor,225);
-        var doneActiveHoverBg=Luma.Theme.WithAlpha(accentColor,245);
-        var doneActiveBorder=B("#40FFFFFF");
-        var doneActiveHoverBorder=B("#66FFFFFF");
 
         void Update(){
             if(mode!=pageMode||style!=pageStyle){
@@ -438,12 +386,8 @@ partial class MainWindow
                 meta.Text=$"{season}E{number:00}  {item.Name}";
             }
             meta.IsVisible=style.Subtitle&&!string.IsNullOrWhiteSpace(meta.Text);
-            likeGlass.SetContent(Glyph(user.IsFavorite?"liked":"unlike_detail",14.5,user.IsFavorite?goldBrush:Brushes.White));
-            doneGlass.SetContent(Glyph("done_detail",15,user.Played?accentInk:Brushes.White));
-            if(user.IsFavorite)likeGlass.SetPalette(favActiveBg,favActiveHoverBg,favActiveBorder,favActiveHoverBorder);
-            else likeGlass.SetPalette(inactiveBg,inactiveHoverBg,inactiveBorder,inactiveHoverBorder);
-            if(user.Played)doneGlass.SetPalette(doneActiveBg,doneActiveHoverBg,doneActiveBorder,doneActiveHoverBorder);
-            else doneGlass.SetPalette(inactiveBg,inactiveHoverBg,inactiveBorder,inactiveHoverBorder);
+            heart.Foreground=user.IsFavorite?goldBrush:Brushes.White;
+            check.Foreground=user.Played?accent:Brushes.White;
             like.IsEnabled=done.IsEnabled=!state.Busy;
             Hint(play,PlayLabel());Hint(like,FavoriteLabel());Hint(done,WatchedLabel());
             var details=string.Join("\n",new[]{item.Title,item.Meta,remaining,
@@ -457,8 +401,7 @@ partial class MainWindow
         stack.DetachedFromVisualTree+=(_,_)=>state.Changed-=Update;
 
         // Attach the context menu to the entire card, including title and hover actions.
-        var menu=new ContextMenu();
-        menu.Opening+=(_,_)=>{
+        void PopulateMenu(){
             var actions=new List<Control>();
             void Add(string label,Action run,bool enabled=true){
                 var entry=new MenuItem{Header=label,IsEnabled=enabled};
@@ -467,7 +410,7 @@ partial class MainWindow
             }
             Add("打开详情",()=>OpenItem(Current()));
             if(item.Type is "Movie" or "Episode" or "Video" or "Series" or "Season"){
-                if(!DownloadAllowed)Add(offlineView?"离线模式不可下载":"此账户无下载权限",()=>{},false);
+                if(!DownloadAllowed)Add(!vm.PendingPolicy.IsCompleted?"正在检查下载权限":offlineView?"离线模式不可下载":"此账户无下载权限",()=>{},false);
                 else if(item.Type is "Series" or "Season")Add("选集下载",()=>OpenSeriesDownloads(Current()));
                 else Add("下载原文件",()=>QueueDownload(Current()));
             }
@@ -493,8 +436,35 @@ partial class MainWindow
                 if(scroll.Content is StackPanel panel)panel.Children.OfType<MediaWall>().FirstOrDefault()?.Fit();
             }));
             menu.ItemsSource=actions;
-        };
+        }
+        menu.Opening+=(_,_)=>PopulateMenu();
         stack.ContextMenu=menu;
+        // Only rebind detached cards. Busy callbacks and open menus keep their
+        // original item, and attachment wires the new state exactly once.
+        stack.CanRecycle=()=>!state.Busy&&!menu.IsOpen&&!stack.IsKeyboardFocusWithin
+            &&!click.IsPressed&&!play.IsPressed&&!like.IsPressed&&!done.IsPressed&&!more.IsPressed;
+        stack.Rebind=(next,date)=>{
+            menu.ItemsSource=null;
+            item=next;
+            state=PosterStatus(next);
+            info=PosterInfo.From(next.MediaStreams);
+            historyEpisode=history&&next.Type=="Episode";
+            if(historyTime!=null){
+                historyTime.Text=date?.ToLocalTime().ToString("HH:mm")??"";
+                historyTime.IsVisible=date.HasValue;
+            }
+            fallbackTitle.Text=next.Name;
+            fallbackType.Text=next.Type=="Series"?"剧集":next.Type=="Episode"?"单集":"电影";
+            click.SetValue(AutomationProperties.NameProperty,next.Title);
+            title.Text=CardTitle();
+            // A fresh image owns a separate cancellation scope for each binding.
+            var previousArt=coverArt;
+            coverArt=MakeArt();
+            cover.Children[cover.Children.IndexOf(previousArt)]=coverArt;
+            keyboardFocus=false;
+            Highlight(false);
+            DrawLabels();
+        };
         return stack;
     }
 }

@@ -45,8 +45,20 @@ record Item(string Id,string Name,string Type,string? Overview,int? ProductionYe
     string[]? BackdropImageTags,Dictionary<string,string>? ImageTags,string? ParentBackdropItemId,
     string[]? Genres,Person[]? People,string? SeriesId,string? SeasonId, Track[]? MediaStreams=null,string? OfficialRating=null,int? ChildCount=null,string? OriginalTitle=null,string? CollectionType=null, Dictionary<string,string>? ProviderIds=null,Person[]? Studios=null,Chapter[]? Chapters=null)
 {
-    public double? PrimaryImageAspectRatio {get;init;}
-    public string? SeriesPrimaryImageTag {get;init;}
+    public int? RottenTomatoesScore
+    {
+        get
+        {
+            if (ProviderIds is null) return null;
+            foreach (var key in new[] { "RottenTomatoes", "rotten tomatoes", "Tomatometer" })
+            {
+                if (!ProviderIds.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
+                var value = raw.Trim().TrimEnd('%');
+                if (int.TryParse(value, out var score) && score is >= 0 and <= 100) return score;
+            }
+            return null;
+        }
+    }
     public long Start => UserData?.PlaybackPositionTicks??0;
     public string Title => Type=="Episode"?$"{SeriesName} · S{ParentIndexNumber:00} E{IndexNumber:00}  {Name}":Name;
     public string Meta => string.Join("   ·   ",new[]{CommunityRating is >0?$"★ {CommunityRating:0.0}":null,
@@ -65,7 +77,7 @@ class Server : IDisposable
     public Account Account {get;}
     readonly HttpClient http=new(){Timeout=TimeSpan.FromSeconds(25)};
     public const string HistoryQuery="IncludeItemTypes=Movie,Episode&SortBy=DatePlayed&SortOrder=Descending";
-    public const string Fields="Overview,Genres,ParentId,UserData,MediaStreams,ChildCount,OriginalTitle";
+    public const string Fields="Overview,Genres,ParentId,UserData,MediaStreams,ChildCount,OriginalTitle,ProviderIds";
     public string? Name {get;private set;}
     public async Task ReadName(CancellationToken ct){
         try{Name=(await Get<ServerDescription>("System/Info/Public",ct)).ServerName;}catch(HttpRequestException){}catch(TaskCanceledException){}catch(JsonException){}
@@ -97,15 +109,16 @@ class Server : IDisposable
     public string Query(string q)=>$"Items?UserId={U}&Fields={Fields}&Recursive=true&{q}";
     // Jellyfin's IsPlayed flag means completed. A partial play also has a
     // LastPlayedDate, even when it is too short to qualify for Resume.
-    public async Task<string[]> HistoryIds(string path,CancellationToken ct=default){
-        var ids=new List<string>();
+    public readonly record struct HistoryEntry(string Id,DateTimeOffset? PlayedAt);
+    public async Task<HistoryEntry[]> HistoryEntries(string path,CancellationToken ct=default){
+        var ids=new List<HistoryEntry>();
         bool newestFirst=path.Contains("SortBy=DatePlayed&SortOrder=Descending",StringComparison.OrdinalIgnoreCase);
         int start=0;
         while(true){
             var page=await Get<Page>($"{path}&EnableImages=false&EnableUserData=true&StartIndex={start}&Limit=500",ct);
             if(page.Items.Length==0)break;
             foreach(var item in page.Items){
-                if(item.UserData?.LastPlayedDate!=null||item.Start>0||item.UserData?.Played==true)ids.Add(item.Id);
+                if(item.UserData?.LastPlayedDate!=null||item.Start>0||item.UserData?.Played==true)ids.Add(new(item.Id,item.UserData?.LastPlayedDate));
                 else if(newestFirst)return ids.ToArray();
             }
             start+=page.Items.Length;
@@ -113,10 +126,10 @@ class Server : IDisposable
         }
         return ids.ToArray();
     }
-    public async Task<Page> HistoryPage(string[] ids,int start,int limit,CancellationToken ct=default){
-        var slice=ids.Skip(start).Take(limit).ToArray();
+    public async Task<Page> HistoryPage(HistoryEntry[] ids,int start,int limit,CancellationToken ct=default){
+        var slice=ids.Skip(start).Take(limit).Select(entry=>entry.Id).ToArray();
         if(slice.Length==0)return new([],ids.Length);
-        var items=await List($"Items?UserId={U}&Recursive=true&Fields=Genres,UserData,MediaStreams,ChildCount,PrimaryImageAspectRatio&Ids="+string.Join(',',slice),ct);
+        var items=await List($"Items?UserId={U}&Recursive=true&Fields=Genres,UserData,MediaStreams,ChildCount&Ids="+string.Join(',',slice),ct);
         var byId=items.ToDictionary(x=>x.Id);
         // A removed item invalidates offsets. Retry with a fresh history snapshot.
         if(slice.Any(id=>!byId.ContainsKey(id)))throw new InvalidDataException("History changed");
@@ -139,29 +152,21 @@ class Server : IDisposable
         using var response=delete?await http.DeleteAsync(path):await http.PostAsync(path,data==null?null:JsonContent.Create(data));
         response.EnsureSuccessStatusCode();
     }
-    public async Task<byte[]> HistoryPoster(Item episode,int width,CancellationToken ct){
-        // Only the artwork changes. Playback and progress still belong to the episode.
-        foreach(var id in new[]{episode.PrimaryImageAspectRatio is >0 and <1 ? episode.Id : null,
-            episode.SeasonId,episode.SeriesId}.Distinct()){
-            if(string.IsNullOrWhiteSpace(id))continue;
-            var source=id==episode.Id?episode:episode with{
-                Id=id,ImageTags=id==episode.SeriesId&&episode.SeriesPrimaryImageTag is string tag
-                    ?new Dictionary<string,string>{{"Primary",tag}}:null
-            };
-            try{return await Picture(source,false,width,ct);}
-            catch(HttpRequestException ex) when(ex.StatusCode==System.Net.HttpStatusCode.NotFound){}
-            catch(InvalidDataException){}
-        }
-        throw new InvalidDataException("缺少剧集海报");
-    }
-    public async Task<byte[]> Picture(Item i,bool wide,int width,CancellationToken ct,string? kind=null){
+    public (string Path,string Hash) PictureKey(Item i,bool wide,int width,string? kind=null){
         bool bg=wide&&(i.BackdropImageTags?.Length>0||i.ParentBackdropItemId!=null);
         var id=bg&&!(i.BackdropImageTags?.Length>0)?i.ParentBackdropItemId:i.Id;
         var img=kind??(bg?"Backdrop/0":"Primary");
         var path=$"Items/{id}/Images/{img}?maxWidth={width}&quality=90&format={(img=="Logo"?"Png":"Jpg")}";
         var key=Account.Key+path+(bg?i.BackdropImageTags?.FirstOrDefault():i.ImageTags?.GetValueOrDefault(img));
         string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
-        return await ArtCacheWorker.Load(http,path,hash,width,ct).ConfigureAwait(false);
+        return (path,hash);
+    }
+    public (string Hash,Task<byte[]> Bytes) RequestPicture(Item i,bool wide,int width,CancellationToken ct,string? kind=null){
+        var (path,hash)=PictureKey(i,wide,width,kind);
+        return (hash,ArtCacheWorker.Load(http,path,hash,width,ct));
+    }
+    public Task<byte[]> Picture(Item i,bool wide,int width,CancellationToken ct,string? kind=null){
+        return RequestPicture(i,wide,width,ct,kind).Bytes;
     }
     public static bool TransientPlaybackFailure(Exception error)=>error switch{
         OperationCanceledException=>true,

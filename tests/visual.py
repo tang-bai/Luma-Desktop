@@ -259,7 +259,7 @@ hooks=r'''
                     var choice=Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(this).OfType<ComboBox>().Single(c=>c.Items.Cast<object>().Contains("微软雅黑"));
                     choice.SelectedItem=face;
                     await Task.Delay(450);
-                    if(vm.Db.Get("ui-font")!=face||!FontFamily.Name.StartsWith(face=="自动"?"Noto Sans SC":"Microsoft YaHei UI"))throw new Exception("font selection");
+                    if(vm.Db.Get("ui-font")!=face||FontFamily.Name!=(face=="自动"?"Inter":"Microsoft YaHei UI")||(face=="自动"&&FontFamily.Key?.ToString().Contains("avares://Luma/assets/fonts#Inter")!=true))throw new Exception($"font selection ({FontFamily.Name})");
                 }
                 ComboBox FontMode()=>Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(this).OfType<ComboBox>().Single(c=>c.Items.Cast<object>().Contains("次像素"));
                 foreach(var mode in new[]{"次像素","关闭","灰度"}){
@@ -411,7 +411,7 @@ hooks=r'''
                     Type="Episode",Id=Guid.NewGuid().ToString("N"),SeriesName="逐光之海",Name="测试剧集 "+n,
                     IndexNumber=n<=3?n:n-3,ParentIndexNumber=n<=3?1:2,UserData=new State(0,false,n==1)
                 }).ToArray();
-                var seasons=SeasonBrowser(testEpisodes);
+                var seasons=SeasonBrowser(testEpisodes,item);
                 scroll.Content=seasons;await Task.Delay(250);
                 if(!Widget<Button>("PlayEpisode").IsVisible)throw new Exception("episode list");
                 Snap(this,"episodes");
@@ -700,6 +700,8 @@ hooks=r'''
 def client(tmp):
     for p in (ROOT/'src').iterdir():
         if p.is_file(): shutil.copy2(p,tmp/p.name)
+    if (ROOT/'src/assets/fonts').is_dir():
+        shutil.copytree(ROOT/'src/assets/fonts',tmp/'assets/fonts',dirs_exist_ok=True)
     def patch(file,match,repl):
         p=tmp/file
         code=p.read_text(encoding="utf-8-sig")

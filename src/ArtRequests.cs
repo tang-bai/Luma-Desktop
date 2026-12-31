@@ -14,6 +14,36 @@ static partial class ArtCacheWorker
     static bool diskEnabled=true;
     static int generation;
     static long memoryBytes,memoryBudget=16L<<20;
+    // Only detached images enter this LRU. Taking an image transfers exclusive
+    // ownership back to the view, so a trim can never dispose a visible bitmap.
+    static readonly LinkedList<IdleImage> Idle=new();
+    static readonly Dictionary<(byte[] Source,int Width),LinkedListNode<IdleImage>> BySource=new();
+    sealed record IdleImage(byte[] Source,int Width,Bitmap Bitmap,long Size);
+    static long idleBytes;
+    static Bitmap Take(LinkedListNode<IdleImage> node){
+        var entry=node.Value;
+        Idle.Remove(node);
+        BySource.Remove((entry.Source,entry.Width));
+        idleBytes-=entry.Size;
+        return entry.Bitmap;
+    }
+    public static Bitmap? Rent(byte[] source,int width){
+        lock(State)return BySource.TryGetValue((source,width),out var node)?Take(node):null;
+    }
+    public static void Return(string hash,byte[] source,int width,Bitmap bitmap){
+        long size=4L*bitmap.PixelSize.Width*bitmap.PixelSize.Height;
+        lock(State){
+            // A refreshed or cleared compressed entry invalidates even a late return.
+            if(Pictures.TryGetValue(hash,out var hit)&&ReferenceEquals(hit.Value.Bytes,source)
+                &&size<=memoryBudget/4&&!BySource.ContainsKey((source,width))){
+                BySource.Add((source,width),Idle.AddFirst(new IdleImage(source,width,bitmap,size)));
+                idleBytes+=size;
+                Fit();
+                return;
+            }
+        }
+        bitmap.Dispose();
+    }
     static readonly Dictionary<string,LinkedListNode<Picture>> Pictures=new();
     static readonly LinkedList<Picture> Recency=new();
     sealed record Picture(string Hash,byte[] Bytes,DateTime Written);
@@ -26,19 +56,27 @@ static partial class ArtCacheWorker
     static readonly Dictionary<(HttpClient Client,string Hash,int Generation),Request> Requests=new();
 
     public static (long Bytes,int Count) MemoryUsage{
-        get{lock(State)return (memoryBytes,Pictures.Count);}
+        get{lock(State)return (memoryBytes+idleBytes,Pictures.Count);}
     }
     static void Remove(LinkedListNode<Picture> node){
+        for(var image=Idle.Last;image!=null;){
+            var previous=image.Previous;
+            if(ReferenceEquals(image.Value.Source,node.Value.Bytes))Take(image).Dispose();
+            image=previous;
+        }
         Recency.Remove(node);
         Pictures.Remove(node.Value.Hash);
         memoryBytes-=node.Value.Bytes.Length;
     }
     static void Fit(){
+        while(Idle.Last!=null&&(idleBytes+memoryBytes>memoryBudget||Idle.Count>96))
+            Take(Idle.Last).Dispose();
         while((memoryBytes>memoryBudget||Pictures.Count>MaxEntries)&&Recency.Last!=null)Remove(Recency.Last);
     }
     public static void ClearMemory(){
         lock(State){
             generation++;
+            while(Idle.Last!=null)Take(Idle.Last).Dispose();
             Pictures.Clear();Recency.Clear();memoryBytes=0;
         }
     }

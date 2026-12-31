@@ -40,7 +40,13 @@ partial class LibraryViewModel
     DownloadAccess policy;
     public DownloadAccess DownloadPermission=>policySession==Api?policy:DownloadAccess.Unknown;
     public bool DownloadOffline {get;private set;}
-    public bool CanDownload=>!DownloadOffline&&DownloadPermission!=DownloadAccess.Denied;
+    public Task PendingPolicy {get;private set;}=Task.CompletedTask;
+    public void BeginDownloadPolicy(Server api)
+    {
+        DownloadOffline=false;
+        PendingPolicy=LoadDownloadPolicy(api,CancellationToken.None);
+    }
+    public bool CanDownload=>PendingPolicy.IsCompleted&&!DownloadOffline&&DownloadPermission!=DownloadAccess.Denied;
 
     public async Task LoadDownloadPolicy(Server api,CancellationToken token)
     {
@@ -78,7 +84,7 @@ sealed partial class DownloadQueue
 partial class MainWindow
 {
     bool DownloadAllowed=>!offlineView&&vm.CanDownload;
-    string DownloadBlockReason=>offlineView||vm.DownloadOffline?DownloadPolicy.LocalOnly:DownloadPolicy.Disabled;
+    string DownloadBlockReason=>!vm.PendingPolicy.IsCompleted?"正在检查下载权限，请稍后再试。":offlineView||vm.DownloadOffline?DownloadPolicy.LocalOnly:DownloadPolicy.Disabled;
     bool CheckDownloadAccess()
     {
         if(DownloadAllowed)return true;
@@ -87,6 +93,18 @@ partial class MainWindow
     }
     void DescribeDownloadAction(Button button)
     {
+        if(!vm.PendingPolicy.IsCompleted){
+            var ct=page.Token;
+            button.IsEnabled=false;
+            _=Unlock();
+            async Task Unlock(){
+                await vm.PendingPolicy;
+                if(ct.IsCancellationRequested)return;
+                button.IsEnabled=true;
+                DescribeDownloadAction(button);
+            }
+            return;
+        }
         if(DownloadAllowed)return;
         // Keep icon-only actions operable to announce the specific restriction.
         button.Opacity=.48;

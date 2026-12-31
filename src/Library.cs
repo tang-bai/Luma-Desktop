@@ -10,7 +10,7 @@ partial class MainWindow
     readonly SemaphoreSlim pictures = new(6);
 
     Image Art(Item item, bool wide, int width, string? kind = null, Action<Color>? onAmbient = null,
-        Action<bool>? completed = null, bool historyEpisode = false)
+        Action<bool>? completed = null)
     {
         var image = new Image
         {
@@ -27,6 +27,7 @@ partial class MainWindow
         var ct = page.Token;
         CancellationTokenSource? currentLoad = null;
         bool failed = false;
+        (string Hash, byte[] Source, int Target)? reusable = null;
         void Release()
         {
             currentLoad?.Cancel();
@@ -35,7 +36,9 @@ partial class MainWindow
             if (image.Source is not Bitmap old) return;
             image.Source = null;
             image.Opacity = 0;
-            old.Dispose();
+            if (reusable is { } key) ArtCacheWorker.Return(key.Hash, key.Source, key.Target, old);
+            else old.Dispose();
+            reusable = null;
         }
         async Task Load()
         {
@@ -50,19 +53,21 @@ partial class MainWindow
                 await pictures.WaitAsync(token);
                 try
                 {
-                    var bytes = historyEpisode ? await api.HistoryPoster(item, width, token)
-                        : await api.Picture(item, wide, width, token, kind);
+                    var (hash, request) = api.RequestPicture(item, wide, width, token, kind);
+                    var bytes = await request;
                     token.ThrowIfCancellationRequested();
                     var scale = TopLevel.GetTopLevel(image)?.RenderScaling ?? 1;
                     int target = width;
                     if (width <= 720 && image.Bounds.Width > 0 && kind != "Logo")
                         target = Math.Clamp((int)Math.Ceiling(image.Bounds.Width * scale * 1.25), 120, width);
-                    bitmap = await Task.Run(() =>
+                    if (width <= 720) bitmap = ArtCacheWorker.Rent(bytes, target);
+                    bitmap ??= await Task.Run(() =>
                     {
                         using var stream = new MemoryStream(bytes, writable: false);
                         return target < width ? Bitmap.DecodeToWidth(stream, target) : new Bitmap(stream);
                     }, token);
                     if (token.IsCancellationRequested || !image.IsAttachedToVisualTree()) return;
+                    if (width <= 720) reusable = (hash, bytes, target);
                     image.Source = bitmap;
                     bitmap = null;
                     image.Opacity = 1;
@@ -378,6 +383,8 @@ partial class MainWindow
         return root;
     }
 
+    // Session-local preview only. Never reuse account data or playback positions
+    // after switching servers, and always rebuild interactive rows from fresh data.
     async Task Home()
     {
         var token = page.Token;
@@ -452,9 +459,39 @@ partial class MainWindow
 
         var resumeTask = api.List(ResumePath + "&Limit=15", token);
         var latestTask = api.List(api.Query(Newest + "&Limit=32"), token);
-        await Task.WhenAll(resumeTask, latestTask);
-        var latest = await latestTask;
-        var resume = await resumeTask;
+        // Keep the two shelves independent when one endpoint is slow or unavailable.
+        async Task<Item[]> ReadShelf(Task<Item[]> request)
+        {
+            try { return await request; }
+            catch (Exception e) when (!token.IsCancellationRequested &&
+                (e is TaskCanceledException || e is HttpRequestException { StatusCode: not System.Net.HttpStatusCode.Unauthorized }))
+            {
+                Tell("首页部分内容未能加载，请稍后刷新。");
+                return [];
+            }
+        }
+        var resumeSlot = new StackPanel { IsVisible = false };
+        sections.Children.Add(resumeSlot);
+        // The preview is read-only. Build the actual carousel from this request.
+        var slideLayer = new Grid { Name = "HeroSlides", ClipToBounds = true };
+        Image? preview = null;
+        var previous = vm.HomePreview;
+        if (!AndroidLayout && previous != null)
+        {
+            preview = Art(previous, true, 1920, onAmbient: ApplyHeroMood);
+            preview.Tag = "HomePreview";
+            slideLayer.Children.Add(preview);
+            heroSlot.Children.Insert(0, slideLayer);
+        }
+        async Task ShowResume()
+        {
+            var rows = await ReadShelf(resumeTask);
+            if (token.IsCancellationRequested || rows.Length == 0) return;
+            resumeSlot.IsVisible = true;
+            resumeSlot.Children.Add(Stack(12, Heading("继续观看", () => Go(() => Browse("继续观看", "resume"))), Strip(rows, true)));
+        }
+        var showResume = ShowResume();
+        var latest = await ReadShelf(latestTask);
         token.ThrowIfCancellationRequested();
 
         var picks = latest.Where(i => i.BackdropImageTags?.Length > 0).ToArray();
@@ -464,10 +501,19 @@ partial class MainWindow
         {
             var random = new Random(DateTime.Today.DayOfYear);
             var daily = picks.OrderBy(_ => random.Next()).Take(8).ToArray();
-            BuildHeroCarousel(heroSlot, daily, ApplyHeroMood, token);
+            if (preview != null && (preview.Source == null ||
+                api.PictureKey(previous!, true, 1920) != api.PictureKey(daily[0], true, 1920)))
+            {
+                slideLayer.Children.Clear();
+                preview = null;
+            }
+            vm.HomePreview = daily[0];
+            BuildHeroCarousel(heroSlot, slideLayer, preview, daily, ApplyHeroMood, token);
         }
         else if(!AndroidLayout)
         {
+            heroSlot.Children.Remove(slideLayer);
+            vm.HomePreview = null;
             heroSlot.Height = Phone ? 140 : 180;
             heroSlot.Background = Brushes.Transparent;
             var emptyHero = T("欢迎使用 Luma", Phone ? 22 : 28, Ink, true);
@@ -475,45 +521,51 @@ partial class MainWindow
             heroSlot.Children.Add(emptyHero);
         }
 
-        void ResumeShelf(){
-            if(resume.Length>0)Add("继续观看", Strip(resume, true), () => Go(() => Browse("继续观看", "resume")));
-        }
-        if(!AndroidLayout)ResumeShelf();
-
         if (vm.Libraries.Length > 0)
-            Add("媒体库", ScrollShelf(vm.Libraries.Select((l, j) =>
+        {
+            var tiles = ScrollShelf(vm.Libraries.Select((l, j) =>
             {
                 var tile = LibraryTile(l, AndroidLayout?null:latest.ElementAtOrDefault(j), Phone ? 148 : AndroidLayout ? 224 : 196);
                 tile.Margin = new(0);
                 return tile;
-            }), 12), () => Go(LibrariesPage));
-
-        if(AndroidLayout)ResumeShelf();
+            }), 12);
+            sections.Children.Insert(AndroidLayout ? 0 : 1, Stack(12, Heading("媒体库", () => Go(LibrariesPage)), tiles));
+        }
         var libs = vm.Libraries.Where(l => l.CollectionType is null or "movies" or "tvshows" or "mixed" or "homevideos").ToArray();
-        int count = 0;
-        foreach (var l in libs)
+        // Create each slot on demand, inserting completed rows in server order.
+        using var slots = new SemaphoreSlim(3);
+        var visible = new SortedSet<int>();
+        var firstShelf = sections.Children.Count;
+        async Task ShowLibrary(Item library, int index)
         {
-            token.ThrowIfCancellationRequested();
+            await slots.WaitAsync(token);
+            Item[] items;
             try
             {
-                var items = await api.List(api.Query(Newest + "&ParentId=" + l.Id + "&Limit=16"), token);
-                token.ThrowIfCancellationRequested();
-                if (items.Length == 0) continue;
-                Add((AndroidLayout?"":"最新 ") + l.Name, Strip(items), () => BrowseLibrary(l));
-                count++;
+                items = await api.List(api.Query(Newest + "&ParentId=" + library.Id + "&Limit=16"), token);
             }
-            catch (HttpRequestException) { }
+            catch (HttpRequestException) { return; }
+            catch (TaskCanceledException) when (!token.IsCancellationRequested) { return; }
+            finally { slots.Release(); }
+            if (items.Length == 0 || token.IsCancellationRequested) return;
+            var label = (AndroidLayout ? "" : "最新 ") + library.Name;
+            var row = Stack(12, Heading(label, () => BrowseLibrary(library)), Strip(items));
+            sections.Children.Insert(firstShelf + visible.Count(i => i < index), row);
+            visible.Add(index);
         }
+        await Task.WhenAll(libs.Select(ShowLibrary).Append(showResume));
+        token.ThrowIfCancellationRequested();
+        if (resumeSlot.Children.Count == 0) sections.Children.Remove(resumeSlot);
+        int count = visible.Count;
         if (count == 0 && latest.Length > 0)
             Add("最新入库", Strip(latest), () => Go(() => Browse("最新入库", Newest)));
-        if (latest.Length == 0)
+        if (latest.Length == 0 && count == 0 && resumeSlot.Children.Count == 0)
             sections.Children.Add(T("媒体库暂无影片", 15, Dim));
     }
 
-    void BuildHeroCarousel(Grid heroSlot, Item[] daily, Action<Color> onAmbient, CancellationToken token)
+    void BuildHeroCarousel(Grid heroSlot, Grid slideLayer, Image? preview, Item[] daily, Action<Color> onAmbient, CancellationToken token)
     {
         var baseColor = ((ISolidColorBrush)Base).Color;
-        var slideLayer = new Grid { Name = "HeroSlides", ClipToBounds = true };
         var scrimLayer = new Grid { IsHitTestVisible = false };
 
         // Top subtle vignette (keeps Windows caption buttons & phone top bar crisp)
@@ -579,7 +631,7 @@ partial class MainWindow
                 timer.Start();
         }
         int generation = 0;
-        Image? displayed = null;
+        Image? displayed = preview;
         Image? loading = null;
         void Backdrop(Item item)
         {
@@ -611,7 +663,8 @@ partial class MainWindow
             var item = daily[index];
 
             // Backdrop
-            Backdrop(item);
+            if (preview == null) Backdrop(item);
+            else { preview.Tag = null; preview = null; }
 
             // Editorial stack (bottom-left)
             var stack = new StackPanel
@@ -650,6 +703,8 @@ partial class MainWindow
             metaRow.VerticalAlignment = VerticalAlignment.Center;
             if (item.CommunityRating > 0)
                 metaRow.Children.Add(T($"★ {item.CommunityRating:0.0}", 15, B("#F5C451"), true));
+            if (item.RottenTomatoesScore is int rt)
+                metaRow.Children.Add(T($"🍅 {rt}%", 15, B("#FF6347"), true));
             if (item.ProductionYear != null)
                 metaRow.Children.Add(T(item.ProductionYear.ToString(), 15, B("#E5E7EB"), true));
             if (item.Genres?.FirstOrDefault() is string g && !string.IsNullOrWhiteSpace(g))
@@ -786,7 +841,7 @@ partial class MainWindow
         }
 
         // Insert layers behind phone bar / drag strip
-        heroSlot.Children.Insert(0, slideLayer);
+        if (slideLayer.Parent == null) heroSlot.Children.Insert(0, slideLayer);
         heroSlot.Children.Insert(1, scrimLayer);
         heroSlot.Children.Insert(2, copyHost);
 
@@ -884,7 +939,7 @@ partial class MainWindow
     async Task Browse(string title, string query, bool filters = false)
     {
         var ct = page.Token;
-        var count = T("", 13.5, Dim);
+        var count = T("", 13, Dim);
         count.Name = "BrowseCount";
         MediaWall wall = null!;
         var batch = IconBtn("download", "批量下载已加载的电影或单集", () => _ = Safe(() => wall.Downloads(title)), 18);
@@ -939,9 +994,29 @@ partial class MainWindow
         int shown=0;
         void Append(){
             foreach(var episode in episodes.Skip(shown).Take(24)){
-                var picture=new Grid{Width=Phone?132:260,Height=Phone?74:146,Background=Surface};
+                var picture=new Grid{Width=Phone?132:360,Height=Phone?74:202,Background=Surface};
                 picture.Children.Add(Glyph("movie",24,Dim));
-                picture.Children.Add(Art(episode,false,600));
+                string? episodeImage = null;
+                if (episode.ImageTags is { } tags)
+                    episodeImage = tags.ContainsKey("Thumb") ? "Thumb" : tags.ContainsKey("Primary") ? "Primary" : null;
+                // Prefer the episode-specific still/poster. Passing wide=true
+                // without a kind asks Jellyfin for the series backdrop, which
+                // makes every episode row show the same image.
+                picture.Children.Add(Art(episode,Phone ? false : episodeImage == null,Phone ? 600 : 840,episodeImage));
+                if(!Phone){
+                    var quality=Row(4);
+                    foreach(var tag in new[]{"1080p","HEVC"}) quality.Children.Add(PillTag(tag,Brushes.White,B("#179FE8"),B("#35FFFFFF"),13));
+                    quality.Margin=new(8);quality.VerticalAlignment=VerticalAlignment.Top;quality.HorizontalAlignment=HorizontalAlignment.Left;
+                    quality.IsHitTestVisible=false;picture.Children.Add(quality);
+                    var play=Glyph("play_filled",25,Brushes.White);
+                    var playBg=new Border{Width=54,Height=54,CornerRadius=new(12),Background=B("#66000000"),Child=play,
+                        HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Padding=new(14)};
+                    playBg.IsHitTestVisible=false;picture.Children.Add(playBg);
+                    if(episode.CommunityRating>0){
+                        var rating=PillTag($"★ {episode.CommunityRating:0.0}",RatingGold,B("#CC0B0C0F"),B("#55F5C451"),13);
+                        rating.HorizontalAlignment=HorizontalAlignment.Right;rating.VerticalAlignment=VerticalAlignment.Bottom;rating.Margin=new(0,0,8,8);rating.IsHitTestVisible=false;picture.Children.Add(rating);
+                    }
+                }
                 if(episode.Start>0&&episode.RunTimeTicks>0)
                     picture.Children.Add(new ProgressBar{VerticalAlignment=VerticalAlignment.Bottom,Height=4,Foreground=Accent,
                         Maximum=episode.RunTimeTicks.Value,Value=episode.Start});
@@ -951,11 +1026,23 @@ partial class MainWindow
                 var duration=TimeSpan.FromTicks(episode.RunTimeTicks??0);
                 var hint=episode.UserData?.Played==true?"已观看":episode.Start>0?PosterProgress(episode.Start,episode.RunTimeTicks):"";
                 caption.Children.Add(T(string.Join("  ·  ",new[]{duration.TotalSeconds>0?$"{(int)duration.TotalMinutes}分{duration.Seconds}秒":"",hint}.Where(x=>x.Length>0)),14,Dim,false,2));
-                if(!Phone&&!string.IsNullOrWhiteSpace(episode.Overview))caption.Children.Add(T(episode.Overview,14,Dim,false,2));
+                if(!Phone&&!string.IsNullOrWhiteSpace(episode.Overview))caption.Children.Add(T(episode.Overview,14,Dim,false,3));
                 var launch=Flat(Pair(cover,caption,"Auto,*"),()=>_=Safe(()=>StartItem(episode)),episode.Title);
                 launch.Name="PlayEpisode";
-                var detail=IconBtn("more_detail","单集详情",()=>OpenItem(episode),19);
-                list.Children.Add(Pair(launch,detail));
+                if(Phone){
+                    var detail=IconBtn("more_detail","单集详情",()=>OpenItem(episode),19);
+                    list.Children.Add(Pair(launch,detail));
+                }else{
+                    var actions=Row(12,
+                        IconBtn("info","单集详情",()=>OpenItem(episode),21),
+                        IconBtn("done_detail","标记观看",()=>_=Safe(async()=>await Api.Send($"Users/{Api.U}/PlayedItems/{episode.Id}",null,episode.UserData?.Played!=true)),21),
+                        IconBtn("liked","收藏",()=>_=Safe(async()=>await Api.Send($"Users/{Api.U}/FavoriteItems/{episode.Id}",null,episode.UserData?.IsFavorite!=true)),21),
+                        IconBtn("more_detail","更多操作",()=>OpenItem(episode),21));
+                    actions.VerticalAlignment=VerticalAlignment.Center;
+                    var row=Pair(launch,actions,"*,Auto");
+                    row.Margin=new(0,0,0,4);
+                    list.Children.Add(row);
+                }
                 shown++;
             }
             more.IsVisible=shown<episodes.Length;
@@ -965,7 +1052,7 @@ partial class MainWindow
         return host;
     }
 
-    Control SeasonBrowser(Item[] episodes)
+    Control SeasonBrowser(Item[] episodes, Item seriesItem)
     {
         var seasons = episodes.GroupBy(i => i.ParentIndexNumber).ToArray();
         var next = episodes.FirstOrDefault(i => i.Start > 0) ?? episodes.FirstOrDefault(i => i.UserData?.Played != true) ?? episodes[0];
@@ -978,8 +1065,8 @@ partial class MainWindow
         };
         var reverse = SecondaryBtn("倒序", () => { });
         reverse.Padding = new(14, 7);
-        reverse.FontSize = 13.5;
-        var count = T("", 13.5, Dim);
+        reverse.FontSize = 13;
+        var count = T("", 13, Dim);
         var rack = new Border();
         bool descending = false;
         void RenderSeason()
@@ -988,7 +1075,7 @@ partial class MainWindow
             var list = seasons[choose.SelectedIndex].ToArray();
             count.Text = $"已看 {list.Count(i => i.UserData?.Played == true)} / {list.Length} 集";
             if (descending) Array.Reverse(list);
-            rack.Child = AndroidLayout?EpisodeRows(list):Strip(list,true);
+            rack.Child = EpisodeRows(list);
             reverse.Content = descending ? "正序" : "倒序";
         }
         choose.SelectionChanged += (_, _) => RenderSeason();
@@ -1004,6 +1091,31 @@ partial class MainWindow
         var bar = Pair(Pair(choose, count, "Auto,*"), Row(5, downloadSeason, reverse));
         count.Margin = new(10, 0, 0, 0);
         bar.VerticalAlignment = VerticalAlignment.Center;
+        if(!Phone && !AndroidLayout){
+            var cards=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled};
+            var cardRow=Row(14);cards.Content=cardRow;
+            for(int index=0;index<seasons.Length;index++){
+                var season=seasons[index];
+                var art=new Grid{Width=220,Height=330,Background=Surface};
+                // Season tiles use the series primary poster. Episode artwork is
+                // usually a landscape still and becomes badly cropped here.
+                art.Children.Add(Art(seriesItem,false,560));
+                art.Children.Add(new Border{Background=new LinearGradientBrush{
+                    StartPoint=new(0.5,0,RelativeUnit.Relative),EndPoint=new(0.5,1,RelativeUnit.Relative),
+                    GradientStops=new(){new(Colors.Transparent,0.48),new(Color.FromArgb(220,0,0,0),1)}}});
+                var countText=T($"{season.Count()} 集",13,Brushes.White,true);
+                countText.Margin=new(10,0,0,10);countText.VerticalAlignment=VerticalAlignment.Bottom;
+                art.Children.Add(countText);
+                var label=T(season.Key switch{0=>"特别篇",null=>"未分季",_=>$"第 {season.Key} 季"},17,Ink,true);
+                label.Margin=new(0,8,0,0);
+                var tile=Stack(0,new Border{CornerRadius=new(12),ClipToBounds=true,Child=art},label);
+                tile.Width=220;tile.Margin=new(0,0,0,4);
+                var chooseTile=Flat(tile,()=>{choose.SelectedIndex=index;RenderSeason();},$"选择{label.Text}");
+                cardRow.Children.Add(chooseTile);
+            }
+            var seasonHeading=Heading("季");
+            return Stack(14,seasonHeading,cards,bar,rack);
+        }
         return Stack(14, bar, rack);
     }
 
@@ -1036,8 +1148,9 @@ partial class MainWindow
         rootGrid.Children.Add(full);
         scroll.Content = rootGrid;
 
-        double coverWidth = Phone ? 112 : Math.Clamp(Bounds.Width * 0.16, 162, 224);
-        var heroHeight = Phone ? 250 : AndroidLayout ? Math.Clamp(Bounds.Height*.60,420,640) : 450;
+        bool seriesDesktop = !Phone && !AndroidLayout && item.Type is ("Series" or "Season");
+        double coverWidth = Phone ? 112 : seriesDesktop ? Math.Clamp(Bounds.Width * 0.24, 260, 390) : Math.Clamp(Bounds.Width * 0.16, 162, 224);
+        var heroHeight = Phone ? 250 : AndroidLayout ? Math.Clamp(Bounds.Height*.60,420,640) : seriesDesktop ? Math.Clamp(Bounds.Height * .68, 520, 720) : 450;
         var hero = new Grid { Height = heroHeight, Background = Surface };
         hero.Children.Add(Art(item, true, 1920, onAmbient: ApplyDetailMood));
 
@@ -1137,7 +1250,7 @@ partial class MainWindow
         ToolTip.SetTip(back, "返回");
         back.SetValue(AutomationProperties.NameProperty, "返回");
         back.Click += (_, _) => Back();
-        hero.Children.Add(back);
+        ShowFloatingBack(back);
 
         full.Children.Add(hero);
 
@@ -1186,7 +1299,7 @@ partial class MainWindow
             item.OfficialRating
         }.Where(s => !string.IsNullOrWhiteSpace(s)));
         if (metadata.Length > 0)
-            data.Children.Add(T(metadata, 13.5, Dim));
+            data.Children.Add(T(metadata, 14, Dim));
 
         if (item.Genres?.Length > 0)
         {
@@ -1201,7 +1314,7 @@ partial class MainWindow
                     BorderThickness = new(1),
                     CornerRadius = new(6),
                     Padding = new(10, 3.5),
-                    Child = T(g, 12.5, Ink, false)
+                    Child = T(g, 12, Ink, false)
                 };
                 var tag = Flat(chip, () => Go(() => Browse(g, "IncludeItemTypes=Movie,Series&Genres=" + Uri.EscapeDataString(g), true)), g, hoverFill: false);
                 tag.PointerEntered += (_, _) => { chip.Background = SurfaceHover; chip.BorderBrush = HairlineStrong; };
@@ -1222,7 +1335,7 @@ partial class MainWindow
         }
         var info = PosterInfo.From(item.MediaStreams);
         foreach (var tag in new[] { info.Quality, info.Range, info.Codec }.Where(t => !string.IsNullOrEmpty(t)).Take(Phone ? 2 : 3))
-            badges.Children.Add(PillTag(tag!, Ink, SurfaceHover, Hairline, 11.5));
+            badges.Children.Add(PillTag(tag!, Ink, SurfaceHover, Hairline, 12));
         if (badges.Children.Count > 0)
             data.Children.Add(badges);
 
@@ -1231,7 +1344,7 @@ partial class MainWindow
 
         // Proportioned Action Row
         var playFg = AndroidLayout?AccentInk:new SolidColorBrush(light ? Colors.White : Color.Parse("#0B0C0F"));
-        var playLabel = Row(8, Glyph("play_filled", 14, playFg), T(item.Start > 0 ? "继续播放" : "播放", 14.5, playFg, true));
+        var playLabel = Row(8, Glyph("play_filled", 14, playFg), T(item.Start > 0 ? "继续播放" : "播放", 14, playFg, true));
         var play = PrimaryBtn("", () => _ = Safe(() => StartItem(item)),AndroidLayout);
         play.Content = playLabel;
         play.Height = 42;
@@ -1335,7 +1448,7 @@ partial class MainWindow
             {
                 var caption = track.DisplayTitle ?? track.Language ?? track.Codec;
                 if (string.IsNullOrEmpty(caption)) continue;
-                var tag = PillTag((track.Type == "Audio" ? "音轨 · " : "字幕 · ") + caption, Dim, SurfaceHover, Hairline, 11.5);
+                var tag = PillTag((track.Type == "Audio" ? "音轨 · " : "字幕 · ") + caption, Dim, SurfaceHover, Hairline, 12);
                 tag.MaxWidth = 340;
                 tag.Margin = new(0, 0, 8, 6);
                 trackPills.Children.Add(tag);
@@ -1360,9 +1473,9 @@ partial class MainWindow
             var controls = Row(12, play, actions);
             controls.Margin = new(0, 6, 0, 0);
             data.Children.Add(controls);
-            summary.Margin = AndroidLayout?new(28,54,28,20):new(36,72,36,20);
+            summary.Margin = AndroidLayout?new(28,54,28,20):seriesDesktop?new(48,48,48,34):new(36,72,36,20);
             summary.HorizontalAlignment = HorizontalAlignment.Left;
-            summary.MaxWidth = Math.Min(960, Math.Max(640, Bounds.Width - 72));
+            summary.MaxWidth = seriesDesktop ? Math.Min(1180, Math.Max(760, Bounds.Width - coverWidth - 120)) : Math.Min(960, Math.Max(640, Bounds.Width - 72));
             summary.VerticalAlignment = VerticalAlignment.Bottom;
             hero.Children.Add(summary);
 
@@ -1389,9 +1502,9 @@ partial class MainWindow
             }
             hero.SizeChanged += (_, e) =>
             {
-                cover.Width = Math.Clamp(e.NewSize.Width * .16, 162, 224);
+                cover.Width = seriesDesktop ? Math.Clamp(e.NewSize.Width * .24, 260, 390) : Math.Clamp(e.NewSize.Width * .16, 162, 224);
                 cover.Height = Math.Round(cover.Width * 1.5);
-                summary.MaxWidth = Math.Min(960, Math.Max(640, e.NewSize.Width - 72));
+                summary.MaxWidth = seriesDesktop ? Math.Min(1180, Math.Max(760, e.NewSize.Width - cover.Width - 120)) : Math.Min(960, Math.Max(640, e.NewSize.Width - 72));
             };
         }
 
@@ -1431,7 +1544,7 @@ partial class MainWindow
         {
             var episodes = await Episodes(item);
             ct.ThrowIfCancellationRequested();
-            if (episodes.Length > 0) content.Children.Add(SeasonBrowser(episodes));
+            if (episodes.Length > 0) content.Children.Add(SeasonBrowser(episodes, item));
             else content.Children.Add(T("尚无可播放的剧集", 15, Dim));
         }
 
@@ -1463,7 +1576,7 @@ partial class MainWindow
                     },
                     IsHitTestVisible = false
                 });
-                var tsText = T(stamp, 11.5, Brushes.White, true);
+                var tsText = T(stamp, 12, Brushes.White, true);
                 tsText.FontFamily = new FontFamily("Segoe UI, Consolas");
                 var tsPill = new Border
                 {
@@ -1473,7 +1586,7 @@ partial class MainWindow
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Child = tsText
                 };
-                var text = Stack(4, tsPill, T(chapter.Name ?? $"第 {index + 1} 章", 13.5, Brushes.White, true));
+                var text = Stack(4, tsPill, T(chapter.Name ?? $"第 {index + 1} 章", 14, Brushes.White, true));
                 text.VerticalAlignment = VerticalAlignment.Bottom;
                 text.Margin = new(10);
                 tile.Children.Add(text);
@@ -1523,7 +1636,7 @@ partial class MainWindow
                 };
 
                 var caption = new StackPanel { Spacing = 2, Width = pw };
-                var pName = T(person.Name, 13.5, Ink, true);
+                var pName = T(person.Name, 14, Ink, true);
                 pName.TextAlignment = TextAlignment.Left;
                 caption.Children.Add(pName);
                 if (!string.IsNullOrWhiteSpace(person.Role))
@@ -1551,8 +1664,8 @@ partial class MainWindow
         if (item.Studios?.Length > 0)
         {
             content.Children.Add(Row(10,
-                T("制作公司", 13.5, InkMuted, true),
-                T(string.Join("  /  ", item.Studios.Select(s => s.Name)), 13.5, Dim, false, 3)));
+                T("制作公司", 14, InkMuted, true),
+                T(string.Join("  /  ", item.Studios.Select(s => s.Name)), 14, Dim, false, 3)));
         }
 
         // Media Info card with 1px horizontal dividers & micro-tags
@@ -1566,7 +1679,7 @@ partial class MainWindow
                 if (i > 0)
                     tracks.Children.Add(new Border { Height = 1, Background = Hairline, Margin = new(0) });
 
-                var text = T(t.DisplayTitle ?? t.Codec ?? t.Type, 13.5, Ink, false, 2);
+                var text = T(t.DisplayTitle ?? t.Codec ?? t.Type, 14, Ink, false, 2);
                 text.Margin = new(12, 0, 10, 0);
                 var tagsRow = Row(6);
                 tagsRow.VerticalAlignment = VerticalAlignment.Center;

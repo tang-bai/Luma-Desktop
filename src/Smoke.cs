@@ -52,7 +52,26 @@ static class Smoke
                     loaded|=ev.ready;
                     if(ev.end!=null)throw new InvalidOperationException();
                     if(loaded&&player.Num("time-pos")>.2&&player.Num("width")>0){
+                        Assert(player.ConsumeFormatChange()&&!player.ConsumeFormatChange());
                         if(p.Transcode)return;
+                        Step("MPV format events and numeric properties");
+                        int redundant=0;
+                        for(int sample=0;sample<6;sample++){
+                            await Task.Delay(250);
+                            player.Poll();
+                            if(player.ConsumeFormatChange())redundant++;
+                        }
+                        Assert(redundant<=1);
+                        player.Cmd("set","aid","no");
+                        bool changed=false;
+                        for(int attempt=0;attempt<50;attempt++){
+                            await Task.Delay(40);
+                            player.Poll();
+                            changed|=player.ConsumeFormatChange();
+                            if(changed&&player.Get("aid")=="no")break;
+                            Assert(attempt<49);
+                        }
+                        player.Cmd("set","aid","auto");
                         Step("Seek and pause");
                         player.Cmd("set","pause","yes");
                         player.Cmd("seek","120","absolute+exact");
@@ -89,7 +108,7 @@ static class Smoke
             Assert((await api.List($"UserItems/Resume?UserId={api.U}&MediaTypes=Video&Fields={Server.Fields}")).Any(x=>x.Id==movie.Id));
             Step("In-progress history");
             async Task<Item[]> ReadHistory(){
-                var ids=await api.HistoryIds(api.Query(Server.HistoryQuery).Replace("Fields="+Server.Fields,"Fields=UserData"));
+                var ids=await api.HistoryEntries(api.Query(Server.HistoryQuery).Replace("Fields="+Server.Fields,"Fields=UserData"));
                 return (await api.HistoryPage(ids,0,60)).Items;
             }
             var history=await ReadHistory();

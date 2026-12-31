@@ -482,15 +482,14 @@ partial class MainWindow
         clear.Click+=(_,_)=>ClearDanmaku(layer);
         var divider=new Border{Height=1,Background=B("#14FFFFFF"),Margin=new(0,4,0,2)};
         var actionRow=Row(6,import,server,clear);
-        var layout=Stack(6,Pair(T("弹幕设置",13.5,Brushes.White,true),state.Switch),
+        var layout=Stack(6,Pair(T("弹幕设置",14,Brushes.White,true),state.Switch),
             state.Status,actionRow);
         insertSources?.Invoke(layout);
         layout.Children.Add(divider);
         Slider Scale(string label,string key,int min,int max,int start,Func<int,string> describe,Action<int> apply){
             var pref="danmaku:"+key;
             var value=int.TryParse(vm.Db.Get(pref),out int v)?Math.Clamp(v,min,max):start;
-            var output=T(describe(value),12.5,B("#E5E7EB"));
-            output.FontFamily="Segoe UI";
+            var output=T(describe(value),12,B("#E5E7EB"));
             output.TextAlignment=TextAlignment.Right;
             var slider=new Slider{Name="Danmaku_"+key,Minimum=min,Maximum=max,Value=value,TickFrequency=1,IsSnapToTickEnabled=true,Height=26,VerticalAlignment=VerticalAlignment.Center,Foreground=Accent};
             apply(value);
@@ -526,7 +525,7 @@ partial class MainWindow
         }
         layout.Children.Add(Row(6,Adjust("提前 0.5 秒",-1),Adjust("重置",0),Adjust("延后 0.5 秒",1)));
         Option("时间轴热力图","heat",true,v=>state.ShowHeat=v);
-        layout.Children.Add(T("显示与排布",13.5,Brushes.White,true));
+        layout.Children.Add(T("显示与排布",14,Brushes.White,true));
         Scale("不透明度","alpha",1,10,9,v=>$"{v*10}%",v=>layer.Opacity=v*.1);
         Scale("字号","size",14,48,24,v=>$"{v}",v=>state.Size=v);
         Scale("速度","speed",2,10,4,v=>$"{v*.25:0.##}×",v=>state.Rate=v*.25);
@@ -537,13 +536,13 @@ partial class MainWindow
         Scale("滚动弹幕","scroll",0,30,30,Rows,v=>state.ScrollRows=v);
         Scale("顶部弹幕","top",0,30,30,Rows,v=>state.TopRows=v);
         Scale("底部弹幕","bottom",0,30,30,Rows,v=>state.BottomRows=v);
-        layout.Children.Add(T("内容筛选",13.5,Brushes.White,true));
+        layout.Children.Add(T("内容筛选",14,Brushes.White,true));
         var script=new ComboBox{Name="Danmaku_script",ItemsSource=new[]{"保留原文","转为简体","转为繁体"},
             SelectedIndex=int.TryParse(vm.Db.Get("danmaku:script"),out int lang)?Math.Clamp(lang,0,2):0,
-            MinWidth=132,CornerRadius=new(7),Padding=new(10,5),FontSize=12.5};
+            MinWidth=132,CornerRadius=new(7),Padding=new(10,5),FontSize=12};
         layout.Children.Add(Pair(T("简繁转换",13,B("#E5E7EB")),script));
         var words=new TextBox{Name="Danmaku_words",Text=vm.Db.Get("danmaku:words"),MaxLength=1024,
-            Watermark="多个词用逗号分隔",FontSize=12.5,CornerRadius=new(7),Padding=new(9,6)};
+            Watermark="多个词用逗号分隔",FontSize=12,CornerRadius=new(7),Padding=new(9,6)};
         state.Filter=new(words.Text??"",script.SelectedIndex,vm.Db.Get("danmaku:dedup")=="1");
         async Task Apply(DanmakuFilter filter){
             if(filter==state.Filter)return;

@@ -62,10 +62,10 @@ partial class MainWindow
                 Name="Filter"+name,ItemsSource=choices,SelectedIndex=0,
                 HorizontalAlignment=HorizontalAlignment.Stretch,
                 HorizontalContentAlignment=HorizontalAlignment.Stretch,
-                FontSize=13.5,MaxDropDownHeight=260
+                FontSize=13,MaxDropDownHeight=260
             };
             box.SetValue(AutomationProperties.NameProperty,caption);
-            var label=T(caption,12.5,Dim,true);label.Margin=new(2,0,0,0);
+            var label=T(caption,13,Dim,true);label.Margin=new(2,0,0,0);
             var field=Stack(5,label,box);field.Margin=new(6,4,6,8);
             fields.Children.Add(field);return box;
         }
@@ -136,14 +136,14 @@ partial class MainWindow
             })
         };
         var summaryChips=new WrapPanel{Margin=new(0,2,0,0)};
-        var status=T("",12.5,InkMuted,false,2);
+        var status=T("",12,InkMuted,false,2);
         status.Margin=new(6,0,0,0);
         var apply=PrimaryBtn("应用筛选",()=>{});
         apply.Name="ApplyFilters";
-        apply.FontSize=13.5;apply.Padding=new(16,8);
+        apply.FontSize=14;apply.Padding=new(16,8);
         var reset=GhostBtn("重置",()=>{});
         reset.Name="ResetFilters";
-        reset.FontSize=13.5;reset.Padding=new(12,8);
+        reset.FontSize=14;reset.Padding=new(12,8);
         var actions=Row(8,reset,apply);actions.HorizontalAlignment=HorizontalAlignment.Right;
         var sheet=SurfaceCard(Stack(10,fields,status,HairlineDivider(new(0,2,0,2)),actions),12,new(12,14,12,12));
 
@@ -184,7 +184,7 @@ partial class MainWindow
 
             summaryChips.Children.Clear();
             foreach(var tag in tags){
-                var chip=PillTag(tag,PrefPrimary,PrefTint(.14),Luma.Theme.WithAlpha(AccentColor,65),11.5);
+                var chip=PillTag(tag,PrefPrimary,PrefTint(.14),Luma.Theme.WithAlpha(AccentColor,65),12);
                 chip.Margin=new(0,0,6,6);
                 summaryChips.Children.Add(chip);
             }
@@ -197,7 +197,7 @@ partial class MainWindow
             toggle.Background=active?PrefTint(.14):Surface;
             toggle.BorderBrush=active?Luma.Theme.WithAlpha(AccentColor,110):Hairline;
             toggle.Foreground=fg;
-            toggle.Content=Row(7,Glyph("filter",14,fg),T(state.Expanded?"收起筛选":tags.Count>0?$"筛选 · {tags.Count}":"筛选与排序",13.5,fg,active));
+            toggle.Content=Row(7,Glyph("filter",14,fg),T(state.Expanded?"收起筛选":tags.Count>0?$"筛选 · {tags.Count}":"筛选与排序",13,fg,active));
         }
         long request=0;
         async Task Expand(){

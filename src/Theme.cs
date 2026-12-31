@@ -48,9 +48,9 @@ static class Theme
     static readonly SolidColorBrush DarkInput = new(Color.Parse("#111319"));
     static readonly SolidColorBrush DarkHairline = new(Color.Parse("#15FFFFFF"));
     static readonly SolidColorBrush DarkHairlineStrong = new(Color.Parse("#2BFFFFFF"));
-    static readonly SolidColorBrush DarkInkPrimary = new(Color.Parse("#F3F4F6"));
-    static readonly SolidColorBrush DarkInkSecondary = new(Color.Parse("#C0C6CF"));
-    static readonly SolidColorBrush DarkInkMuted = new(Color.Parse("#9DA6B2"));
+    static readonly SolidColorBrush DarkInkPrimary = new(Color.Parse("#ECEFF4"));
+    static readonly SolidColorBrush DarkInkSecondary = new(Color.Parse("#B6BECA"));
+    static readonly SolidColorBrush DarkInkMuted = new(Color.Parse("#8892A2"));
     static readonly SolidColorBrush DarkRatingGold = new(Color.Parse("#F5C451"));
     static readonly SolidColorBrush DarkSuccess = new(Color.Parse("#34D399"));
     static readonly SolidColorBrush DarkWarning = new(Color.Parse("#FBBF24"));
@@ -604,7 +604,7 @@ static class Theme
                 new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(6)),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(10, 6)),
                 new Setter(TemplatedControl.ForegroundProperty, ink),
-                new Setter(TextBlock.FontSizeProperty, 12.5),
+                new Setter(TextBlock.FontSizeProperty, 12.0),
             }
         });
 

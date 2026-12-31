@@ -109,6 +109,7 @@ try {
     foreach ($doc in '开发计划.md','开发路线复核.md','安卓界面对照.md','mpv画质增强实施流程.md') { if (Test-Path $doc) { Copy-Item $doc $code } }
     New-Item -ItemType Directory -Force "$code\src\assets" | Out-Null
     Copy-Item src/assets/a4k "$code\src\assets\a4k" -Recurse
+    if (Test-Path src/assets/fonts) { Copy-Item src/assets/fonts "$code\src\assets\fonts" -Recurse }
     Copy-Item packaging $code -Recurse
     Copy-Item src/*.cs,src/app.manifest,src/Luma.csproj,src/luma.ico,src/logo.png,src/packages.lock.json "$code\src"
     Get-ChildItem tests -File | Where-Object Extension -In '.py','.ps1','.cs','.md' | Copy-Item -Destination "$code\tests"

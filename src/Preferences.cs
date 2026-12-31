@@ -214,7 +214,7 @@ partial class MainWindow
         };
         if(edit!=null)Fill(ServerAddress.Parse(edit.Root));
         url.LostFocus+=(_,_)=>Expand();
-        var status=T("支持粘贴完整地址",12.5,Dim,false,2);
+        var status=T("支持粘贴完整地址",12,Dim,false,2);
         var submit=PrimaryBtn(edit==null?"连接":"保存并登录",()=>{},true);
         submit.Name="ConnectServer";
         submit.Height=40;submit.CornerRadius=new(20);
@@ -322,7 +322,7 @@ partial class MainWindow
                 VerticalAlignment=VerticalAlignment.Center,
                 Child=Glyph("server",18,isCurrent?PrefPrimary:Dim)
             };
-            var info=Stack(4,T(host,17,Ink,true),T(account.Name+"  ·  "+account.Root,12.5,Dim));
+            var info=Stack(4,T(host,17,Ink,true),T(account.Name+"  ·  "+account.Root,12,Dim));
             ToolTip.SetTip(info,account.Name+"  ·  "+account.Root);
 
             var menu=new MenuFlyout();
@@ -363,7 +363,7 @@ partial class MainWindow
             var local=SecondaryBtn("离线下载",()=>OpenOffline(account));
             local.Name="OfflineEntry";
             local.Padding=new(12,6);
-            local.FontSize=12.5;
+            local.FontSize=12;
             local.Height=32;
 
             var footerHint=T("点击连接",12,InkMuted);
@@ -443,7 +443,7 @@ partial class MainWindow
                     Data=Geometry.Parse("M4 0 H20 V16 H4Z M6 2 V14 H18 V2Z M9 4 L15 8 9 12Z M0 4 H2 V18 H16 V20 H0 Z")
                 }:Glyph(symbol,21,selected?Ink:Dim)
             };
-            var text=T(label,12.5,selected?Ink:Dim,true);
+            var text=T(label,12,selected?Ink:Dim,true);
             text.HorizontalAlignment=HorizontalAlignment.Center;
             var button=GhostBtn("",click);
             button.Classes.Add("motion-row");
@@ -508,7 +508,7 @@ partial class MainWindow
 
         bool destructive=confirm is "移除" or "清空" or "退出" or "删除";
         var cancelBtn=GhostBtn("取消",CloseDialog);
-        cancelBtn.FontSize=13.5;
+        cancelBtn.FontSize=14;
         cancelBtn.Padding=new(14,8);
 
         Button confirmBtn;
@@ -518,7 +518,7 @@ partial class MainWindow
             var dangerHover=new SolidColorBrush(Luma.Theme.Mix(dangerColor,Colors.White,0.12));
             confirmBtn=new MotionButton(this){
                 Content=confirm,
-                FontSize=13.5,
+                FontSize=14,
                 FontWeight=FontWeight.Medium,
                 Background=dangerRest,
                 Foreground=Brushes.White,
@@ -554,7 +554,7 @@ partial class MainWindow
             confirmBtn.Click+=(_,_)=>{CloseDialog();accept();};
         }else{
             confirmBtn=PrimaryBtn(confirm,()=>{if(validate?.Invoke()==false)return;CloseDialog();accept();});
-            confirmBtn.FontSize=13.5;
+            confirmBtn.FontSize=14;
             confirmBtn.Padding=new(18,8);
         }
 
@@ -562,7 +562,7 @@ partial class MainWindow
         Control footerContent;
         if(reset!=null){
             var resetBtn=GhostBtn("默认",reset);
-            resetBtn.FontSize=13.5;
+            resetBtn.FontSize=14;
             resetBtn.Padding=new(10,8);
             footerContent=Pair(resetBtn,rightActions);
         }else{
@@ -679,7 +679,7 @@ partial class MainWindow
             BorderThickness=new(1),
             CornerRadius=new(8),
             Padding=new(12,8),
-            Child=Pair(T("当前选择",12.5,InkMuted),selectedLabel)
+            Child=Pair(T("当前选择",12,InkMuted),selectedLabel)
         };
         var bodyContent=Stack(14,swatches,caption);
         PrefDialog("主题色",bodyContent,"确定",()=>{vm.Db.Put("accent",selected);refresh();},()=>UpdateSelection(defaultHex));
@@ -696,7 +696,7 @@ partial class MainWindow
             MinWidth=104,
             Name="PosterMode"
         };
-        CheckBox Flag(string text,bool value)=>new(){Content=text,IsChecked=value,FontSize=13.5,MinHeight=32};
+        CheckBox Flag(string text,bool value)=>new(){Content=text,IsChecked=value,FontSize=13,MinHeight=32};
         var title=Flag("片名",prefs.Title);
         var subtitle=Flag("年份与副标题",prefs.Subtitle);
         var progress=Flag("播放进度",prefs.Progress);
@@ -720,12 +720,12 @@ partial class MainWindow
             Child=child
         };
         var form=Stack(12,
-            SubCard(Stack(6,T("海报信息",12.5,Dim,true),Group(title,subtitle,progress,watched,favorite))),
+            SubCard(Stack(6,T("海报信息",12,Dim,true),Group(title,subtitle,progress,watched,favorite))),
             SubCard(Stack(10,
                 Pair(T("媒体标签",13,Ink,true),mode),
                 HairlineDivider(),
                 Group(rating,quality,audio,age))),
-            T("详细模式可显示音轨和分级。空间不足时优先保留观看状态和评分。",12.5,InkMuted,false,4));
+            T("详细模式可显示音轨和分级。空间不足时优先保留观看状态和评分。",12,InkMuted,false,4));
         void Enable(){
             rating.IsEnabled=quality.IsEnabled=mode.SelectedIndex>0;
             audio.IsEnabled=age.IsEnabled=mode.SelectedIndex==2;
@@ -761,7 +761,7 @@ partial class MainWindow
         switchBtn.FontSize=13;
         switchBtn.Padding=new(14,7);
         var accountCard=SurfaceCard(
-            Pair(Pair(avatar,Stack(3,T(Api.Account.Name,16,Ink,true),T(Api.Account.Root,12.5,Dim)),"Auto,*"),switchBtn),
+            Pair(Pair(avatar,Stack(3,T(Api.Account.Name,16,Ink,true),T(Api.Account.Root,12,Dim)),"Auto,*"),switchBtn),
             12,new(18,14));
 
         var p=Stack(0,header,accountCard);
@@ -787,7 +787,7 @@ partial class MainWindow
 
         void Section(string s)
         {
-            var label=T(s,12.5,InkMuted,true);
+            var label=T(s,12,InkMuted,true);
             label.Margin=new(6,18,0,8);
             p.Children.Add(label);
             sectionRows=Stack(0);
@@ -811,8 +811,8 @@ partial class MainWindow
                 VerticalAlignment=VerticalAlignment.Center,
                 Child=Glyph(symbol,16,iconColor)
             };
-            var labelStack=Stack(2,T(text,14.5,danger?StatusDanger:Ink,weight:FontWeight.Medium));
-            if(description!=null)labelStack.Children.Add(T(description,12.5,Dim,false,3));
+            var labelStack=Stack(2,T(text,14,danger?StatusDanger:Ink,weight:FontWeight.Medium));
+            if(description!=null)labelStack.Children.Add(T(description,12,Dim,false,3));
             var line=Pair(Pair(iconBadge,labelStack,"Auto,*"),trailing);
             line.MinHeight=32;
 
@@ -842,7 +842,7 @@ partial class MainWindow
 
         ComboBox Options(string[] values,string currentValue,string key)
         {
-            var choice=new ComboBox{ItemsSource=values,SelectedItem=currentValue,MinWidth=124,FontSize=13.5};
+            var choice=new ComboBox{ItemsSource=values,SelectedItem=currentValue,MinWidth=124,FontSize=13};
             choice.SelectionChanged+=(_,_)=>{
                 if(choice.SelectedItem is string value&&vm.Db.Get(key)!=value){
                     vm.Db.Put(key,value);
@@ -866,7 +866,7 @@ partial class MainWindow
         Setting("palette","主题色",Row(10,T(vm.Db.Get("accent",Luma.Theme.DefaultAccentHex(light)).ToUpperInvariant(),12,InkMuted),swatchDot,Chevron()),()=>ChooseAccent(Refresh));
         Setting("moon","夜间模式",Options(["跟随系统","浅色","深色"],vm.Db.Get("theme","深色"),"theme"));
         Setting("font","界面字体",Options(["自动","微软雅黑"],vm.Db.Get("ui-font","自动"),"ui-font"),null,
-            "自动优先使用 Noto Sans SC，未安装时使用微软雅黑。");
+            "自动优先使用内置 Inter + MiSans 静态字重字体，也可切换为系统微软雅黑。");
         Setting("font","字体抗锯齿",Options(["灰度","次像素","关闭"],vm.Db.Get("text-rendering","灰度"),"text-rendering"),null,
             "灰度可减少彩边，关闭后笔画边缘更硬。");
 
@@ -942,7 +942,7 @@ partial class MainWindow
             IsReadOnly = true,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            FontSize = 12.5,
+            FontSize = 12,
             Background = InputBg,
             Foreground = Ink,
             BorderBrush = Hairline,

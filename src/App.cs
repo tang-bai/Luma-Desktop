@@ -7,6 +7,7 @@ global using Avalonia.Input;
 global using Avalonia.Threading;
 global using Avalonia.Styling;
 global using Avalonia.Media.Imaging;
+global using Avalonia.Automation;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Platform;
 using Avalonia.Themes.Fluent;
@@ -39,10 +40,13 @@ partial class LibraryViewModel
     }
     public void StopDownloads(){queue?.Dispose();queue=null;}
     public Item[] Libraries=[];
+    public Item? HomePreview;
     public LibraryViewModel(){Saved=JsonSerializer.Deserialize<List<Account>>(Db.Get("accounts","[]"))??[];}
     public void Save()=>Db.Put("accounts",JsonSerializer.Serialize(Saved));
     public void Select(Account? a){
         StopProgressRetry();
+        PendingPolicy=Task.CompletedTask;
+        HomePreview=null;
         if(Api?.Account!=a)StopDownloads();
         Api?.Dispose();Api=null;Libraries=[];
         Db.Put("active",a?.Key??"");
@@ -54,6 +58,8 @@ partial class MainWindow:Window
     readonly LibraryViewModel vm=new();
     Server Api=>vm.Api!;
     readonly Grid frame=new();
+    readonly Grid titleBar=new();
+    readonly Grid floatingBackLayer=new(){IsVisible=false,IsHitTestVisible=true,ZIndex=900};
     readonly Border nav=new(),body=new(),notice=new(){IsVisible=false,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(20),CornerRadius=new(Luma.Theme.RadiusMd),Padding=new(14,10),BorderThickness=new(1)};
     readonly ScrollViewer scroll=new(){HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
     readonly Stack<(Func<Task> Page,Vector Position)> history=new();
@@ -91,11 +97,13 @@ partial class MainWindow:Window
         Title="Luma Desktop"; Width=1280;Height=820;MinWidth=380;MinHeight=455;
         Icon=new WindowIcon(System.IO.Path.Combine(AppContext.BaseDirectory,"luma.ico"));
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        ExtendClientAreaToDecorationsHint=true;
-        ExtendClientAreaChromeHints=ExtendClientAreaChromeHints.PreferSystemChrome;
-        ExtendClientAreaTitleBarHeightHint=38;
+        // Luma draws its own title bar so the artwork and hover states are
+        // fully controlled by the app instead of Windows managed chrome.
+        SystemDecorations=SystemDecorations.None;
+        ExtendClientAreaToDecorationsHint=false;
+        CanResize=true;
         DataContext=vm;
-        Content=frame; ApplyPalette();
+        Content=frame; ApplyPalette(); BuildTitleBar();
         scroll.PropertyChanged+=(_,e)=>{
             if(e.Property==ContentControl.ContentProperty && scroll.Content is Control view and not ProgressBar)
                 EnterView(view,returning ? -12 : 16);
@@ -111,9 +119,90 @@ partial class MainWindow:Window
         };
         PointerPressed+=(_,e)=>{
             if(e.GetCurrentPoint(this).Properties.IsXButton1Pressed){Back();return;}
+            var pt=e.GetPosition(this);
+            var toggleOverlap = (!SidebarCollapsed && pt.Y<=42 && pt.X>=140 && pt.X<=230)
+                || (SidebarCollapsed && pt.Y<=42 && pt.X<=68);
+            if(toggleOverlap && !IsInteractive(e.Source)){
+                ToggleSidebar();
+                e.Handled=true;
+                return;
+            }
             if(e.GetPosition(this).Y<=56)TryDragWindow(e);
         };
+        PointerMoved+=(_,e)=>{
+            if(sidebarToggleButton==null || sidebarToggleChrome==null)return;
+            var pt=e.GetPosition(this);
+            var toggleOverlap = (!SidebarCollapsed && pt.Y<=42 && pt.X>=140 && pt.X<=230)
+                || (SidebarCollapsed && pt.Y<=42 && pt.X<=68);
+            var over = sidebarToggleButton.IsPointerOver || toggleOverlap;
+            sidebarToggleChrome.Background = over
+                ? (light ? B("#0E000000") : B("#12FFFFFF"))
+                : Brushes.Transparent;
+        };
         Closed+=(_,_)=>{page.Cancel();vm.StopProgressRetry();vm.StopDownloads();vm.Api?.Dispose();vm.Db.Dispose();};
+    }
+
+    void BuildTitleBar()
+    {
+        titleBar.Height=38;
+        titleBar.Background=Brushes.Transparent;
+        titleBar.HorizontalAlignment=HorizontalAlignment.Stretch;
+        titleBar.VerticalAlignment=VerticalAlignment.Top;
+        titleBar.ZIndex=1000;
+        Button Caption(string text,string tip,Action click,bool danger=false)
+        {
+            var button=new Button{
+                Content=text,Width=46,Height=38,Padding=new(0),
+                Background=Brushes.Transparent,BorderBrush=Brushes.Transparent,
+                BorderThickness=new(0),Foreground=Ink,FontSize=16,
+                HorizontalContentAlignment=HorizontalAlignment.Center,
+                VerticalContentAlignment=VerticalAlignment.Center,
+                Cursor=new Cursor(StandardCursorType.Hand)
+            };
+            ToolTip.SetTip(button,tip);
+            button.SetValue(AutomationProperties.NameProperty,tip);
+            var normal=Brushes.Transparent;
+            var hover=danger?B("#E81123"):SurfaceHover;
+            button.PointerEntered+=(_,_)=>button.Background=hover;
+            button.PointerExited+=(_,_)=>button.Background=normal;
+            button.Click+=(_,_)=>click();
+            return button;
+        }
+        var buttons=Row(0,
+            Caption("−","最小化",()=>WindowState=WindowState.Minimized),
+            Caption("□","最大化",()=>WindowState=WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized),
+            Caption("×","关闭",Close,true));
+        buttons.HorizontalAlignment=HorizontalAlignment.Right;
+        titleBar.Children.Add(buttons);
+        titleBar.PointerPressed+=(_,e)=>{
+            var pt=e.GetPosition(this);
+            // The custom caption layer overlaps the expanded sidebar header.
+            // Forward clicks in that overlap to the sidebar toggle instead of
+            // treating them as window-drag gestures.
+            var toggleOverlap = (!SidebarCollapsed && pt.Y<=42 && pt.X>=140 && pt.X<=230)
+                || (SidebarCollapsed && pt.Y<=42 && pt.X<=68);
+            if(toggleOverlap){
+                ToggleSidebar();
+                e.Handled=true;
+                return;
+            }
+            TryDragWindow(e);
+        };
+        frame.Children.Add(titleBar);
+        frame.Children.Add(floatingBackLayer);
+    }
+
+    void ShowFloatingBack(Button button)
+    {
+        floatingBackLayer.Children.Clear();
+        floatingBackLayer.Children.Add(button);
+        floatingBackLayer.IsVisible=true;
+    }
+
+    void HideFloatingBack()
+    {
+        floatingBackLayer.IsVisible=false;
+        floatingBackLayer.Children.Clear();
     }
     void ApplyTextRendering(Visual root){
         var mode=vm.Db.Get("text-rendering","灰度") switch{
@@ -124,10 +213,11 @@ partial class MainWindow:Window
         RenderOptions.SetTextRenderingMode(root,mode);
         root.InvalidateVisual();
     }
+    const string BundledUiFont = "avares://Luma/assets/fonts#Inter, avares://Luma/assets/fonts#MiSans, Segoe UI, Microsoft YaHei UI";
     void ApplyPalette(){
         FontFamily=new FontFamily(vm.Db.Get("ui-font","自动")=="微软雅黑"
             ?"Microsoft YaHei UI, Segoe UI"
-            :"Noto Sans SC, Microsoft YaHei UI, Segoe UI");
+            :BundledUiFont);
         AndroidLayout=vm.Db.Get("layout-mode","安卓布局")!="影院布局";
         FontSize=15;UseLayoutRounding=true;
         ApplyTextRendering(this);
@@ -145,9 +235,9 @@ partial class MainWindow:Window
         notice.BoxShadow=ElevatedShadow;
     }
     static TextBlock T(string? text,double size=15,IBrush? color=null,bool bold=false,int lines=1,FontWeight? weight=null){
-        var resolved=weight??(bold?(size>=17?FontWeight.SemiBold:FontWeight.Normal):FontWeight.Normal);
+        var resolved=weight??(bold?(size>=17?FontWeight.SemiBold:FontWeight.Medium):FontWeight.Normal);
         var t=new TextBlock{Text=text,UseLayoutRounding=true,FontSize=size,FontWeight=resolved,TextWrapping=TextWrapping.Wrap,MaxLines=lines,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};
-        if(lines!=1)t.LineHeight=Math.Ceiling(size*1.5);
+        if(lines!=1)t.LineHeight=Math.Ceiling(size*1.55);
         if(color!=null)t.Foreground=color;
         return t;
     }
@@ -167,7 +257,7 @@ partial class MainWindow:Window
         BoxShadow=CardShadow,
         Child=child
     };
-    Border PillTag(string text,IBrush? fg=null,IBrush? bg=null,IBrush? border=null,double fontSize=11.5)=>new(){
+    Border PillTag(string text,IBrush? fg=null,IBrush? bg=null,IBrush? border=null,double fontSize=12)=>new(){
         Background=bg??SurfaceHover,
         BorderBrush=border??Hairline,
         BorderThickness=new(1),
@@ -179,7 +269,7 @@ partial class MainWindow:Window
     Button Btn(string label,Action action,bool primary=false){
         var b=new MotionButton(this){
             Content=label,
-            FontSize=14.5,
+            FontSize=14,
             FontWeight=primary?FontWeight.Medium:FontWeight.Normal,
             Background=primary?Accent:Surface,
             Foreground=primary?AccentInk:Ink,
@@ -200,7 +290,7 @@ partial class MainWindow:Window
         var fg=accentStyle?AccentInk:new SolidColorBrush(light?Colors.White:Color.Parse("#0B0C0F"));
         var b=new MotionButton(this){
             Content=label,
-            FontSize=14.5,
+            FontSize=14,
             FontWeight=FontWeight.Medium,
             Background=bg,
             Foreground=fg,
@@ -251,7 +341,7 @@ partial class MainWindow:Window
         dot.Margin=new(0,0,10,0);
         notice.Margin=new(16,16,16,shellRoot.Parent!=null&&!isFullPage&&(Phone||AndroidLayout)?96:20);
         notice.MaxWidth=520;
-        notice.Child=Pair(dot,T(s,13.5,Ink,false,3),"Auto,*");
+        notice.Child=Pair(dot,T(s,14,Ink,false,3),"Auto,*");
         AnimateToast(notice,true);
         await Task.Delay(5500);if(id==note)AnimateToast(notice,false);
     }
@@ -271,7 +361,10 @@ partial class MainWindow:Window
     void Reset(){
         preferenceBack=null;
         page.Cancel();page.Dispose();page=new();ClearNotice();
+        HideFloatingBack();
         frame.Children.Clear();
+        frame.Children.Add(titleBar);
+        frame.Children.Add(floatingBackLayer);
         if(nav.Parent is Panel n)n.Children.Remove(nav);
         if(body.Parent is Panel b)b.Children.Remove(body);
         body.Child=null;nav.Child=null;scroll.Content=null;
@@ -282,13 +375,15 @@ partial class MainWindow:Window
         try{
             var readName=api.ReadName(session);
             var views=api.List($"Users/{a.User}/Views",session);
-            await vm.LoadDownloadPolicy(api,session);
+            vm.BeginDownloadPolicy(api);
             await Task.WhenAll(readName,views);
             libs=await views;
         }catch(Exception) when(session.IsCancellationRequested){return;}
         if(api!=vm.Api||session.IsCancellationRequested)return;
         vm.Libraries=libs; Shell();Go(Home);
         vm.StartProgressRetry(api);
+        await vm.PendingPolicy;
+        if(vm.Api!=api||offlineView||!IsVisible)return;
         try{_=vm.Downloads.SyncProgress();}
         catch(Exception){Tell("离线目录不可用，进度同步已推迟");}
     }
@@ -299,6 +394,7 @@ partial class MainWindow:Window
     }
     void Go(Func<Task> f,bool push=true,Vector? restore=null,bool backward=false){
         returning=backward;
+        HideFloatingBack();
         if(push&&current!=null&&current!=f)history.Push((current,scroll.Offset));
         ClearNotice();
         current=f;FullPage(f==Settings||f==DownloadPage||f==CachePage);page.Cancel();page.Dispose();page=new();scroll.Offset=default;

@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Platform;
-using System.Globalization;
 
 namespace Luma;
 sealed class VideoHost:NativeControlHost
@@ -24,6 +23,8 @@ sealed class Mpv:IDisposable
     [DllImport(D)] static extern void mpv_terminate_destroy(IntPtr h);
     [DllImport(D)] static extern int mpv_set_option_string(IntPtr h,string k,string v);
     [DllImport(D)] static extern IntPtr mpv_get_property_string(IntPtr h,string name);
+    [DllImport(D)] static extern int mpv_get_property(IntPtr h,string name,int format,out double value);
+    [DllImport(D)] static extern int mpv_observe_property(IntPtr h,ulong id,string name,int format);
     [DllImport(D)] static extern void mpv_free(IntPtr p);
     [DllImport(D)] static extern int mpv_command_async(IntPtr h,ulong id,IntPtr[] args);
     [DllImport(D)] static extern IntPtr mpv_wait_event(IntPtr h,double timeout);
@@ -39,6 +40,13 @@ sealed class Mpv:IDisposable
     }
     IntPtr h;
     public event Action<string>? Mouse;
+    // Poll drains all notifications together. Refresh at most once per batch.
+    bool formatDirty=true,observeFailed;
+    public bool ConsumeFormatChange(){
+        bool changed=formatDirty||observeFailed;
+        formatDirty=false;
+        return changed;
+    }
     public Mpv(IntPtr hwnd,string token,bool audioOnlyTest=false){
         h=mpv_create();
         if(h==0)throw new Exception("无法创建播放器");
@@ -64,6 +72,9 @@ sealed class Mpv:IDisposable
             Opt("hwdec","auto-safe");Opt("input-default-bindings","no");Opt("input-vo-keyboard","no");
         }
         if(mpv_initialize(h)<0)throw new Exception("播放器初始化失败");
+        foreach(var property in new[]{"video-format","video-params/gamma","width","height","hwdec-current",
+            "audio-codec-name","audio-params/channel-count","current-tracks/audio/lang","aid"})
+            if(mpv_observe_property(h,1,property,1)<0)observeFailed=true; // MPV_FORMAT_STRING filters unchanged values
         if(!audioOnlyTest){
             mpv_request_log_messages(h,"warn");
             Cmd("define-section","luma","MBTN_LEFT_DBL script-message luma-full\nWHEEL_UP script-message luma-up\nWHEEL_DOWN script-message luma-down\nMBTN_BACK script-message luma-exit","force");
@@ -91,7 +102,11 @@ sealed class Mpv:IDisposable
         if(p==0)return "";
         try{return Marshal.PtrToStringUTF8(p)??"";}finally{mpv_free(p);}
     }
-    public double Num(string k)=>double.TryParse(Get(k),CultureInfo.InvariantCulture,out var v)?v:0;
+    public bool TryNumber(string name,out double value){
+        value=0;
+        return h!=0&&mpv_get_property(h,name,5,out value)>=0&&double.IsFinite(value); // MPV_FORMAT_DOUBLE
+    }
+    public double Num(string k)=>TryNumber(k,out var value)?value:0;
     public (bool ready,int? end,bool restarted) Poll(){
         bool ready=false,restarted=false;int? end=null;
         while(h!=0){
@@ -114,6 +129,8 @@ sealed class Mpv:IDisposable
                 }
             }
             if(waitingForStop&&code!=16)continue;
+            // FILE_LOADED, VIDEO/AUDIO_RECONFIG, PROPERTY_CHANGE, QUEUE_OVERFLOW
+            if(code is 8 or 17 or 18 or 22 or 24)formatDirty=true;
             if(code==6){ready=false;end=null;restarted=false;}
             if(code==8){ready=true;end=null;}
             if(code==21)restarted=true;

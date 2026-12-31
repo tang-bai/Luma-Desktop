@@ -13,8 +13,8 @@ sealed class ScrubBar:Control
     public double Maximum=1;
     public Func<double,int,double[]>? Heat;
     double position,buffered;
-    public double Value {get=>position;set{position=value;InvalidateVisual();}}
-    public double Buffered {get=>buffered;set{buffered=value;InvalidateVisual();}}
+    public double Value {get=>position;set{if(position==value)return;position=value;InvalidateVisual();}}
+    public double Buffered {get=>buffered;set{if(buffered==value)return;buffered=value;InvalidateVisual();}}
     public bool Dragging {get;private set;}
     public event Action<double>? DragValueChanged;
     public event Action<double>? Commit;
@@ -223,9 +223,8 @@ partial class MainWindow
         var glass=B("#9912141B");
         var glassRim=B("#20FFFFFF");
         var status=T("正在连接媒体服务器…",18,Brushes.White,true);
-        var format=T("",12.5,B("#D1D5DB"),false,4);
+        var format=T("",12,B("#D1D5DB"),false,4);
         var clock=T("00:00  /  00:00",16,Brushes.White,false,1,FontWeight.SemiBold);
-        clock.FontFamily="Segoe UI";
         var timeline=new ScrubBar{Name="PlaybackTimeline",IsEnabled=false,Color=Accent};
         string volumeKey=PlayerKey("volume"),muteKey=PlayerKey("mute");
         int gain=int.TryParse(vm.Db.Get(volumeKey),out var saved)&&saved is >=0 and <=100?saved:100;
@@ -234,7 +233,6 @@ partial class MainWindow
         bool savedMute=muted;
         var level=new ScrubBar{Name="PlaybackVolume",Maximum=100,Value=muted?0:gain,Width=88,Color=Brushes.White};
         var marker=T("",15,B("#0B0C0F"),false,1,FontWeight.SemiBold);
-        marker.FontFamily="Segoe UI";
         var hint=new Border{
             Background=B("#F4F5F7"),Child=marker,CornerRadius=new(6),Padding=new(8,3),
             BoxShadow=Luma.Theme.ElevatedShadow,IsVisible=false,
@@ -247,6 +245,7 @@ partial class MainWindow
         string enhancementKey="video-enhancement:"+api.Account.Key;
         if(!Enum.TryParse<Enhancement>(vm.Db.Get(enhancementKey,"Off"),out var preferred)||!Enum.IsDefined(preferred))
             preferred=Enhancement.Off;
+        bool? shownBuffering=null;
         StreamPlan? plan=null;
         long ticks=item.Start;
         bool active=false,busy=false,closed=false,paused=false,offline=false,conflict=false;
@@ -276,6 +275,7 @@ partial class MainWindow
                 offline=false;
             }catch{
                 offline=true;
+                shownBuffering=null;
                 status.Text="进度同步暂时中断，稍后自动重试";
             }finally{serial.Release();}
         }
@@ -379,7 +379,7 @@ partial class MainWindow
         var fullscreen=GlassButton(fullIcon,"切换全屏   F",Full,34,34,8);
         var backButton=GlassButton(HudIcon("arrow_back",18),"返回媒体库   Esc",()=>window.Close(),34,34,8);
         var retry=new MotionButton(this){
-            Content="重试",FontSize=12.5,FontWeight=FontWeight.Medium,
+            Content="重试",FontSize=12,FontWeight=FontWeight.Medium,
             Background=B("#F4F5F7"),Foreground=B("#0B0C0F"),
             CornerRadius=new(7),Padding=new(12,5),BorderThickness=new(0),
             Cursor=new Cursor(StandardCursorType.Hand),IsVisible=false
@@ -391,7 +391,7 @@ partial class MainWindow
         quality.Name="PlaybackQuality";
         var stage=T("",18,Brushes.White,true,2);stage.Name="PlaybackStage";
         var timing=T("",13,B("#D1D5DB"));timing.Name="PlaybackTiming";
-        var history=T("",12.5,B("#D1D5DB"),false,3);
+        var history=T("",12,B("#D1D5DB"),false,3);
         var cancel=GlassButton(T("取消",13,Brushes.White),"取消等待",()=>{},62,32,7,B("#20FFFFFF"),kind:GlassKind.Text);
         cancel.Name="CancelPlayback";
         var original=GlassButton(T("切回原画",13,Brushes.White),"切回原画",()=>{},92,32,7,B("#20FFFFFF"),kind:GlassKind.Text);
@@ -495,6 +495,7 @@ partial class MainWindow
                     watch.Restart();ShowTime();
                 }
                 format.Text="";
+                shownBuffering=null;
                 if(replacement!=null){
                     item=replacement;next=null;ticks=item.Start;
                     window.Title=item.Title;
@@ -609,16 +610,13 @@ partial class MainWindow
         var audio=GlassButton(HudIcon("audio",17),"切换音轨",()=>{},32,32,7);
         var subtitle=GlassButton(HudIcon("subtitles",17),"字幕与延迟",()=>{},32,32,7);
 
-        var battery=T("",12.5,B("#D1D5DB"));
-        var timeOfDay=T("",12.5,B("#D1D5DB"));
-        var network=T("",12.5,B("#D1D5DB"));
-        battery.FontFamily=timeOfDay.FontFamily=network.FontFamily="Segoe UI";
+        var battery=T("",12,B("#D1D5DB"));
+        var timeOfDay=T("",12,B("#D1D5DB"));
+        var network=T("",12,B("#D1D5DB"));
         var decodeLabel=T("HW",12,B("#E5E7EB"),false,1,FontWeight.SemiBold);
-        decodeLabel.FontFamily="Segoe UI";
 
         double speed=1;
         var speedLabel=T("1.0×",15,B("#E5E7EB"),false,1,FontWeight.SemiBold);
-        speedLabel.FontFamily="Segoe UI";
         void SpeedTo(double value){
             speed=Math.Clamp(value,.25,3);
             speedLabel.Text=speed.ToString("0.0#",CultureInfo.InvariantCulture)+"×";
@@ -672,7 +670,6 @@ partial class MainWindow
                 if(string.IsNullOrWhiteSpace(label))label=$"章节 {j+1:00}";
                 bool isCurrent=j==mpv.Num("chapter");
                 var stamp=T(Duration(pos),12,isCurrent?Accent:B("#9CA3AF"),false,1,FontWeight.Medium);
-                stamp.FontFamily="Segoe UI";
                 stamp.MinWidth=48;
                 var nameText=T(label,13,isCurrent?Brushes.White:B("#D1D5DB"),false,1,isCurrent?FontWeight.Medium:FontWeight.Normal);
                 var jump=GlassButton(Pair(stamp,nameText,"Auto,*"),label,()=>{Dismiss();Seek(pos);},
@@ -690,13 +687,13 @@ partial class MainWindow
             }
             ShowSheet(chapterScroller);
         };
-        var detail=Stack(10,T("播放信息",13.5,Brushes.White,true),format,history,
-            T("快捷操作",13.5,Brushes.White,true),
-            T("单击 / 空格   播放暂停    ·    双击 / F   全屏\n← →   跳 10 秒    ·    Shift + ← →   跳 1 分钟\n滚轮 / ↑ ↓   音量    ·    M   静音    ·    N   下一集\n+ / −   倍速    ·    P   设置    ·    D   弹幕",12.5,B("#D1D5DB"),false,8));
+        var detail=Stack(10,T("播放信息",14,Brushes.White,true),format,history,
+            T("快捷操作",14,Brushes.White,true),
+            T("单击 / 空格   播放暂停    ·    双击 / F   全屏\n← →   跳 10 秒    ·    Shift + ← →   跳 1 分钟\n滚轮 / ↑ ↓   音量    ·    M   静音    ·    N   下一集\n+ / −   倍速    ·    P   设置    ·    D   弹幕",12,B("#D1D5DB"),false,8));
         var detailScroll=new ScrollViewer{Content=detail,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
         detail.Width=304;
         var infoButton=GlassButton(HudIcon("info",17),"播放信息",()=>ShowSheet(detailScroll),34,34,8);
-        var settings=Stack(10,T("播放画质",13.5,Brushes.White,true),quality);
+        var settings=Stack(10,T("播放画质",14,Brushes.White,true),quality);
         quality.HorizontalAlignment=HorizontalAlignment.Stretch;
         settings.Width=206;
         var qualityButton=GlassButton(decodeLabel,"清晰度与码率",()=>ShowSheet(settings),
@@ -705,7 +702,7 @@ partial class MainWindow
         qualityButton.MinWidth=38;qualityButton.Padding=new(8,0);
         qualityButton.IsVisible=!local;
 
-        var enhancementLabel=T("增强",12.5,Brushes.White,true);
+        var enhancementLabel=T("增强",12,Brushes.White,true);
         var enhancementStatus=T("",12,B("#BFC9D9"),false,3);
         enhancementStatus.Name="EnhancementStatus";
         var enhancementList=Stack(4);
@@ -795,7 +792,7 @@ partial class MainWindow
             int idx=i;
             var txt=tabLabels[i];
             var tab=GlassButton(new TextBlock{
-                Text=txt,FontSize=12.5,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center
+                Text=txt,FontSize=12,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center
             },txt,()=>{SelectTab(idx);},
                 width:double.NaN,height:30,radius:7,idleBg:Brushes.Transparent,hoverBg:B("#12FFFFFF"),borderWidth:1,kind:GlassKind.Row);
             tab.Name="OptionsTab"+i;
@@ -872,7 +869,6 @@ partial class MainWindow
         central.VerticalAlignment=VerticalAlignment.Center;
 
         var volumeValue=T("",16,Brushes.White,false,1,FontWeight.SemiBold);
-        volumeValue.FontFamily="Segoe UI";
         volumeValue.TextAlignment=TextAlignment.Center;
         volumeToast=new Border{
             Name="PlaybackVolumeHint",Child=volumeValue,CornerRadius=new(8),
@@ -1035,6 +1031,7 @@ partial class MainWindow
             if(e.Property!=Window.WindowStateProperty)return;
             bool maximized=window.WindowState==WindowState.Maximized;
             var tip=maximized?"还原":"最大化";
+            fullIcon.Data=HudSymbol(window.WindowState==WindowState.FullScreen?"fullscreen_exit":"fullscreen");
             maximizeIcon.Data=HudSymbol(maximized?"window_restore":"window_maximize");
             ToolTip.SetTip(maximize,tip);
             maximize.SetValue(Avalonia.Automation.AutomationProperties.NameProperty,tip);
@@ -1058,6 +1055,9 @@ partial class MainWindow
             var rate=mpv.Num("cache-speed")/1024;
             network.Text=rate>=1024?$"{rate/1024:0.00} MB/s":$"{rate:0.00} KB/s";
         }
+        bool? shownPause=null;
+        long nextBufferRead=0;
+        (long Position,long Duration) clockStamp=(-1,-1);
         void OnTick(){
             if(closed)return;
             heading.Text=item.SeriesName??item.Name;
@@ -1131,15 +1131,23 @@ partial class MainWindow
             }
             double duration=mpv.Num("duration");
             if(duration>0)timeline.Maximum=duration;
-            if(!timeline.Dragging&&double.TryParse(mpv.Get("time-pos"),CultureInfo.InvariantCulture,out var time)&&time>=0){
+            if(!timeline.Dragging&&mpv.TryNumber("time-pos",out var time)&&time>=0){
                 ticks=(long)(time*1e7);timeline.Value=time;
             }
-            timeline.Buffered=ticks/1e7+mpv.Num("demuxer-cache-duration");
-            clock.Text=Duration(timeline.Value)+"  /  "+Duration(timeline.Maximum);
+            long now=Environment.TickCount64;
+            if(now>=nextBufferRead||restarted){
+                nextBufferRead=now+500;
+                timeline.Buffered=ticks/1e7+mpv.Num("demuxer-cache-duration");
+            }
+            var stamp=((long)timeline.Value,(long)timeline.Maximum);
+            if(clockStamp!=stamp){
+                clockStamp=stamp;
+                clock.Text=Duration(timeline.Value)+"  /  "+Duration(timeline.Maximum);
+            }
             var nowPaused=mpv.Get("pause")=="yes";
+            bool buffering=!local&&mpv.Get("paused-for-cache")=="yes";
             if(!local){
-                var now=Environment.TickCount64;
-                if(!nowPaused&&!timeline.Dragging&&mpv.Get("paused-for-cache")=="yes"){
+                if(!nowPaused&&!timeline.Dragging&&buffering){
                     stableSince=now;
                     if(bufferingSince==0)bufferingSince=now;
                     if(now-bufferingSince>=20000){Recover();return;}
@@ -1152,14 +1160,20 @@ partial class MainWindow
             if(nowPaused!=paused||(pending.IsCompleted&&(DateTime.UtcNow-lastReport).TotalSeconds>=10)){
                 paused=nowPaused;_=Report();
             }
-            face.Data=paused?playShape:pauseShape;
-            face.Margin=paused?new Thickness(3,0,0,0):default;
-            fullIcon.Data=HudSymbol(window.WindowState==WindowState.FullScreen?"fullscreen_exit":"fullscreen");
-            if(!offline&&!conflict){
-                var buffering=active&&mpv.Get("paused-for-cache")=="yes";
-                status.Text=(local?"离线  ·  ":"")+(item.Type=="Episode"?
-                    $"S{item.ParentIndexNumber:00} E{item.IndexNumber:00}    {item.Name}":
-                    (item.ProductionYear is int year?$"({year})  ":"")+item.Title)+(buffering?"  ·  缓冲中…":"");
+            if(shownPause!=paused){
+                shownPause=paused;
+                face.Data=paused?playShape:pauseShape;
+                face.Margin=paused?new Thickness(3,0,0,0):default;
+            }
+            if(offline||conflict)shownBuffering=null;
+            else{
+                if(shownBuffering!=buffering){
+                    shownBuffering=buffering;
+                    status.Text=(local?"离线  ·  ":"")+(item.Type=="Episode"?
+                        $"S{item.ParentIndexNumber:00} E{item.IndexNumber:00}    {item.Name}":
+                        (item.ProductionYear is int year?$"({year})  ":"")+item.Title)+(buffering?"  ·  缓冲中…":"");
+                }
+                if(!mpv.ConsumeFormatChange()&&!string.IsNullOrEmpty(format.Text))return;
                 string mode=local?"离线播放":plan?.Transcode==true?"转码":"原画直放";
                 var codec=mpv.Get("video-format").ToUpperInvariant();
                 var gamma=mpv.Get("video-params/gamma").ToLowerInvariant();
@@ -1177,14 +1191,14 @@ partial class MainWindow
         }
         timeline.Commit+=Seek;
         timeline.Preview+=(position,x)=>{
-            hint.IsVisible=true;titleLine.Opacity=0;
+            hint.IsVisible=true;
             marker.Text=Duration(position);
             var point=timeline.TranslatePoint(new Point(x,0),footer);
             hint.Measure(Size.Infinity);
             var width=hint.DesiredSize.Width-hint.Margin.Left;
             hint.Margin=new Thickness(Math.Clamp((point?.X??x)-width/2,0,Math.Max(0,footer.Bounds.Width-width)),0,0,0);
         };
-        timeline.Leave+=()=>{hint.IsVisible=false;titleLine.Opacity=1;};
+        timeline.Leave+=()=>{hint.IsVisible=false;};
         level.DragValueChanged+=SetVolume;
         level.Commit+=v=>{SetVolume(v);SaveVolume();};
         bool? hudShown=true;

@@ -1,0 +1,17 @@
+MiSans Font Attribution & License Notice
+
+Font Family: MiSans (Regular, Medium, Semibold)
+Copyright / Publisher: Xiaomi Inc. (小米科技有限责任公司)
+Source Archive: https://cdn.cnbj1.fds.api.mi-img.com/vipmlmodel/font/MiSans/MiSans.zip
+
+License Summary:
+MiSans is provided by Xiaomi free of charge for both personal and commercial use
+(免费商用), including embedding in software applications. Redistribution and use
+remain subject to Xiaomi's official MiSans font license terms. Note that the
+downloaded MiSans.zip archive does not bundle a standalone license text file;
+please refer to Xiaomi's official MiSans documentation for the full terms.
+
+Bundled Static Weights (src/assets/fonts/):
+- MiSans-Regular.ttf
+- MiSans-Medium.ttf
+- MiSans-Semibold.ttf

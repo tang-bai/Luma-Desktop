@@ -20,7 +20,8 @@ partial class MainWindow
         // Evicted pages retain only Jellyfin IDs for batch selection, never streams or images.
         readonly SortedDictionary<int,Guid[]> visited = new();
         CancellationTokenSource? preparing;
-        readonly Dictionary<int,Control> cards = new();
+        readonly Dictionary<int,PosterCard> cards = new();
+        readonly Stack<PosterCard> recycled = new();
         readonly Dictionary<int,CancellationTokenSource> requests = new();
         readonly HashSet<int> failed = new();
         readonly DispatcherTimer settle = new(){ Interval=TimeSpan.FromMilliseconds(55) };
@@ -69,10 +70,66 @@ partial class MainWindow
         }
 
         readonly bool history;
-        string[]? historyIds;
+        Server.HistoryEntry[]? historyEntries;
+        readonly List<int> rowStarts=new();
+        readonly Dictionary<int,Control> markers=new();
+        readonly Border timeline=new(){Width=2,IsHitTestVisible=false};
+        double gutter;
+        DateTime? Day(int index)=>historyEntries![index].PlayedAt?.LocalDateTime.Date;
+        int RowOf(int index){
+            if(!history||rowStarts.Count==0)return index/columns;
+            int match=rowStarts.BinarySearch(index);
+            return match>=0?match:~match-1;
+        }
+        int StartOf(int row)=>row<0?0:!history?Math.Min(Total,row*columns):
+            row<rowStarts.Count?rowStarts[row]:Total;
+
+        void ClearTimeline(){
+            foreach(var label in markers.Values)Children.Remove(label);
+            markers.Clear();
+            rowStarts.Clear();
+            timeline.Height=0;
+        }
+        void LayoutTimeline(){
+            ClearTimeline();
+            for(int i=0;i<Total;i++){
+                if(i==0||i-rowStarts[^1]==columns||Day(i)!=Day(i-1))rowStarts.Add(i);
+            }
+            Height=rowStarts.Count*rowHeight;
+            SetLeft(timeline,gutter-21);
+            timeline.Height=Math.Max(0,Height-22);
+        }
+        void ShowDates(){
+            foreach(var (index,marker) in markers.ToArray()){
+                if(index>=first&&index<last)continue;
+                Children.Remove(marker);
+                markers.Remove(index);
+            }
+            var today=DateTime.Today;
+            for(int row=RowOf(first);row<rowStarts.Count&&rowStarts[row]<last;row++){
+                int index=rowStarts[row];
+                var day=Day(index);
+                if(markers.ContainsKey(index)||(index>0&&day==Day(index-1)))continue;
+                var label=day==null?"未知":day==today?"今天":day==today.AddDays(-1)?"昨天":
+                    day.Value.ToString(day.Value.Year==today.Year?"MM/dd":"yyyy/MM/dd");
+                var text=T(label,14,day==today?host.Accent:host.Dim,true);
+                text.TextAlignment=TextAlignment.Right;
+                text.Margin=new(0,0,12,0);
+                var dot=new Border{Width=12,Height=12,CornerRadius=new(6),Background=host.Base,
+                    BorderBrush=day==today?host.Accent:host.InkMuted,BorderThickness=new(2),
+                    VerticalAlignment=VerticalAlignment.Center};
+                var marker=Pair(text,dot);
+                marker.Width=gutter-14;
+                marker.Height=24;
+                SetTop(marker,row*rowHeight);
+                Children.Add(marker);
+                markers.Add(index,marker);
+            }
+        }
         public MediaWall(MainWindow window,TextBlock label,Button downloads,bool history=false)
         {
             this.history=history;host=window; lifetime=host.page.Token; count=label; batch=downloads;
+            if(history){timeline.Background=host.HairlineStrong;Children.Add(timeline);}
             Name="BrowseGrid"; Height=0; dense=host.vm.Db.Get("dense")=="1";
             status=host.SecondaryBtn("重试",Retry);
             status.Name="BrowseMore";status.IsVisible=false;status.ZIndex=5;
@@ -85,7 +142,7 @@ partial class MainWindow
                 host.scroll.ScrollChanged-=Scrolled;
                 settle.Stop();
                 CancelRequests();
-                pages.Clear();cards.Clear();
+                pages.Clear();cards.Clear();recycled.Clear();
                 host.posterStates.Clear();
             });
             AddHandler(KeyDownEvent,MoveFocus,Avalonia.Interactivity.RoutingStrategies.Tunnel);
@@ -104,13 +161,14 @@ partial class MainWindow
             generation++;
             CancelRequests(); settle.Stop();
             foreach(var card in cards.Values)Children.Remove(card);
-            cards.Clear();pages.Clear();recent.Clear();failed.Clear();
+            cards.Clear();recycled.Clear();pages.Clear();recent.Clear();failed.Clear();
             host.posterStates.Clear();
             host.pageStyle=host.ReadPosterStyle();
             keyboardTarget=null;
             status.IsVisible=batch.IsVisible=false;
             Total=first=last=0; Height=0;
-            path=query;historyIds=null;
+            path=query;historyEntries=null;
+            if(history)ClearTimeline();
             count.Text="正在载入…";
             await Fetch(0);
         }
@@ -128,12 +186,16 @@ partial class MainWindow
             double width=Bounds.Width>0?Bounds.Width:Math.Max(200,host.scroll.Viewport.Width-40);
             var oldColumns=columns;
             var top=Top();
-            int anchor=(int)(Math.Max(0,top)/rowHeight)*columns;
-            columns=Math.Max(1,(int)Math.Round((width+Gap)/(host.Phone?(dense?104:136):(dense?138:176))));
-            cardWidth=Math.Max(1,Math.Floor((width+Gap)/columns)-Gap);
+            int anchor=StartOf((int)(Math.Max(0,top)/rowHeight));
+            if(history)gutter=width<560?94:112;
+            double target=history?(dense?203:260):(host.Phone?(dense?104:136):(dense?138:176));
+            columns=Math.Max(1,(int)Math.Round((width-gutter+Gap)/target));
+            cardWidth=Math.Max(1,Math.Floor((width-gutter+Gap)/columns)-Gap);
             var style=host.pageStyle;
-            rowHeight=Math.Round(cardWidth*1.5)+(style.Title?32:0)+(style.Subtitle?24:0)+18;
-            Height=Math.Ceiling(Total/(double)columns)*rowHeight;
+            rowHeight=history?Math.Round(cardWidth*9/16)+(style.Title?34:0)+50:
+                Math.Round(cardWidth*1.5)+(style.Title?32:0)+(style.Subtitle?24:0)+18;
+            if(history)LayoutTimeline();
+            else Height=Math.Ceiling(Total/(double)columns)*rowHeight;
             if(Total>0&&oldColumns!=columns&&top>rowHeight)
                 Dispatcher.UIThread.Post(()=>{if(!lifetime.IsCancellationRequested)ScrollTo(anchor);},DispatcherPriority.Loaded);
             foreach(var (index,card) in cards)Position(index,card);
@@ -144,13 +206,14 @@ partial class MainWindow
         void ScrollTo(int index)
         {
             var view=host.scroll;
-            view.Offset=new(0,Math.Max(0,view.Offset.Y-Top()+index/columns*rowHeight));
+            view.Offset=new(0,Math.Max(0,view.Offset.Y-Top()+RowOf(index)*rowHeight));
         }
         void Position(int index,Control card)
         {
             card.Width=cardWidth;
-            SetLeft(card,index%columns*(cardWidth+Gap));
-            SetTop(card,index/columns*rowHeight);
+            int row=RowOf(index);
+            SetLeft(card,gutter+(index-StartOf(row))*(cardWidth+Gap));
+            SetTop(card,row*rowHeight);
         }
         void Scrolled(object? sender,ScrollChangedEventArgs e)=>Schedule();
         void Schedule()
@@ -158,8 +221,8 @@ partial class MainWindow
             if(lifetime.IsCancellationRequested||Total==0||Bounds.Width<=0)return;
             var top=Top();
             var height=host.scroll.Viewport.Height;
-            int start=Math.Clamp(((int)Math.Floor(top/rowHeight)-1)*columns,0,Total);
-            int end=Math.Clamp(((int)Math.Ceiling((top+height)/rowHeight)+1)*columns,start,Total);
+            int start=StartOf((int)Math.Floor(top/rowHeight)-1);
+            int end=StartOf((int)Math.Ceiling((top+height)/rowHeight)+1);
             if(start!=first||end!=last){
                 first=start;last=end;
                 failed.RemoveWhere(offset=>offset+PageSize<=first||offset>=last);
@@ -173,9 +236,12 @@ partial class MainWindow
         void RenderWindow()
         {
             if(lifetime.IsCancellationRequested||Total==0)return;
+            if(history)ShowDates();
             foreach(var (index,card) in cards.ToArray()){
                 if(index>=first&&index<last||card.IsKeyboardFocusWithin)continue;
+                bool reusable=recycled.Count<Math.Min(64,Math.Max(8,last-first))&&card.CanRecycle();
                 Children.Remove(card);cards.Remove(index);
+                if(reusable)recycled.Push(card);
             }
             bool unavailable=false,loading=false;
             for(int offset=first/PageSize*PageSize;offset<last;offset+=PageSize){
@@ -190,7 +256,10 @@ partial class MainWindow
                 Touch(offset);
                 for(int j=Math.Max(first,offset);j<Math.Min(last,offset+rows.Length);j++){
                     if(cards.ContainsKey(j))continue;
-                    var card=host.Card(rows[j-offset],history:history);
+                    var item=rows[j-offset];
+                    var playedAt=historyEntries?[j].PlayedAt;
+                    if(recycled.TryPop(out var card))card.Rebind(item,playedAt);
+                    else card=host.Card(item,wide:history,history:history,playedAt:playedAt);
                     card.Margin=default;
                     card.Tag=j;
                     Position(j,card);
@@ -250,13 +319,13 @@ partial class MainWindow
                 int total;
                 do{
                     int start=offset+rows.Count;
-                    if(history&&historyIds==null){
-                        var ids=await host.Api.HistoryIds(path,request.Token);
+                    if(history&&historyEntries==null){
+                        var ids=await host.Api.HistoryEntries(path,request.Token);
                         if(request.IsCancellationRequested||version!=generation)return;
-                        historyIds=ids;
+                        historyEntries=ids;
                     }
-                    var result=historyIds!=null
-                        ?await host.Api.HistoryPage(historyIds,start,PageSize-rows.Count,request.Token)
+                    var result=historyEntries!=null
+                        ?await host.Api.HistoryPage(historyEntries,start,PageSize-rows.Count,request.Token)
                         :await host.Api.Get<Page>($"{path}&StartIndex={start}&Limit={PageSize-rows.Count}",request.Token);
                     if(request.IsCancellationRequested||version!=generation)return;
                     total=Math.Max(0,result.TotalRecordCount);
@@ -297,14 +366,20 @@ partial class MainWindow
         {
             if(e.Source is not Button {Name:"PosterOpen"} button||e.KeyModifiers!=KeyModifiers.None)return;
             if(button.GetVisualAncestors().OfType<Control>().FirstOrDefault(c=>c.Parent==this)?.Tag is not int i)return;
+            int Vertical(int delta){
+                if(!history)return i+delta*columns;
+                int row=RowOf(i),target=row+delta;
+                if(target<0||target>=rowStarts.Count)return -1;
+                return Math.Min(StartOf(target)+i-StartOf(row),StartOf(target+1)-1);
+            }
             int next=e.Key switch{
-                Key.Left=>i-1, Key.Right=>i+1, Key.Up=>i-columns, Key.Down=>i+columns,
+                Key.Left=>i-1, Key.Right=>i+1, Key.Up=>Vertical(-1), Key.Down=>Vertical(1),
                 Key.Home=>0, Key.End=>Total-1, _=>-1
             };
             if(next<0||next>=Total)return;
             e.Handled=true;
             keyboardTarget=next;
-            var y=next/columns*rowHeight-Top();
+            var y=RowOf(next)*rowHeight-Top();
             double overlap=y+rowHeight+(host.AndroidLayout?88:0)-host.scroll.Viewport.Height;
             if(next==0)host.scroll.Offset=default;
             else if(y<0)ScrollTo(next);

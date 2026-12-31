@@ -267,8 +267,8 @@ partial class MainWindow
                     string.Join("  ·  ",new[]{item.UserData?.Played==true?"已看":null,
                         item.RunTimeTicks>0?$"{Math.Ceiling(item.RunTimeTicks.Value/(double)TimeSpan.TicksPerMinute)} 分钟":null}
                         .Where(s=>s!=null));
-                var caption=Stack(3,T(label,14.5,Ink,true,2));
-                if(!string.IsNullOrEmpty(extra))caption.Children.Add(T(extra,12.5,Dim));
+                var caption=Stack(3,T(label,14,Ink,true,2));
+                if(!string.IsNullOrEmpty(extra))caption.Children.Add(T(extra,12,Dim));
                 caption.Margin=new(2,6,4,6);
                 caption.VerticalAlignment=VerticalAlignment.Center;
                 var rowHit=Flat(Pair(check,caption,"Auto,*"),()=>{

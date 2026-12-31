@@ -22,6 +22,7 @@
     <PackageReference Include="SQLitePCLRaw.bundle_winsqlite3" Version="2.1.11"/>
     <Content Include="logo.png" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="assets/a4k/*.glsl;assets/a4k/*.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <AvaloniaResource Include="assets/fonts/*.ttf" />
     <Content Include="luma.ico" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

@@ -11,6 +11,8 @@ partial class MainWindow
     bool isFullPage;
     string sectionName = "首页";
     readonly Grid shellRoot = new();
+    Button? sidebarToggleButton;
+    Border? sidebarToggleChrome;
     static readonly Dictionary<string, Geometry> shapes = new();
     static Bitmap? brandLogo;
     static bool brandLogoTried;
@@ -312,7 +314,7 @@ partial class MainWindow
                     Margin = new(0, 0, 0, 5)
                 };
                 var icon = Glyph(tab.glyph, 18, active ? Accent : Dim);
-                var label = T(tab.name, 11.5, active ? Ink : Dim, active);
+                var label = T(tab.name, 12, active ? Ink : Dim, active);
                 label.HorizontalAlignment = HorizontalAlignment.Center;
                 var stack = Stack(2, indicator, icon, label);
                 stack.VerticalAlignment = VerticalAlignment.Center;
@@ -441,7 +443,7 @@ partial class MainWindow
                     Child = new TextBlock
                     {
                         Text = "L",
-                        FontSize = 13.5,
+                        FontSize = 14,
                         FontWeight = FontWeight.SemiBold,
                         Foreground = AccentInk,
                         HorizontalAlignment = HorizontalAlignment.Center,
@@ -450,22 +452,32 @@ partial class MainWindow
                 };
 
             var toggleBtn = IconBtn(collapsed ? "expand" : "collapse", collapsed ? "展开侧边栏" : "收起侧边栏", ToggleSidebar, 15, InkMuted);
-            toggleBtn.Width = toggleBtn.Height = 28;
+            // Keep a generous hit target so the toggle remains easy to click
+            // beneath the custom, borderless caption area.
+            toggleBtn.Width = 44;
+            toggleBtn.Height = 40;
+            sidebarToggleButton = toggleBtn;
+            toggleBtn.Loaded += (_, _) =>
+                sidebarToggleChrome = toggleBtn.GetVisualDescendants().OfType<Border>().FirstOrDefault();
 
             Control headerContent;
             if (collapsed)
             {
-                var logoBtn = Flat(logoBox, () => Go(Home), "Luma");
-                logoBtn.HorizontalAlignment = HorizontalAlignment.Center;
                 toggleBtn.HorizontalAlignment = HorizontalAlignment.Center;
-                headerContent = Stack(8, logoBtn, toggleBtn);
-                ((StackPanel)headerContent).Margin = new(0, 16, 0, 12);
+                // In collapsed mode keep the header compact and show only the
+                // sidebar toggle. The software brand icon belongs to the
+                // expanded header and should not consume a navigation slot.
+                headerContent = toggleBtn;
+                headerContent.Margin = new(0, 16, 0, 12);
             }
             else
             {
                 var brand = Row(10, logoBox, T("Luma", 19, Ink, true));
                 brand.VerticalAlignment = VerticalAlignment.Center;
                 var homeLink = Flat(brand, () => Go(Home), "Luma 首页");
+                homeLink.Width = 116;
+                homeLink.Height = 44;
+                homeLink.HorizontalContentAlignment = HorizontalAlignment.Left;
                 homeLink.HorizontalAlignment = HorizontalAlignment.Left;
                 homeLink.VerticalAlignment = VerticalAlignment.Center;
                 var topRow = Pair(homeLink, toggleBtn);
@@ -536,7 +548,7 @@ partial class MainWindow
             BorderThickness = new(1),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Child = T(initial, 12.5, Accent, true)
+            Child = T(initial, 13, Accent, true)
         };
         ((TextBlock)avatar.Child).HorizontalAlignment = HorizontalAlignment.Center;
 
@@ -797,7 +809,7 @@ partial class MainWindow
         var quick = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var x in new[] { ("电影", "movie", "Movie"), ("电视剧", "series", "Series") })
         {
-            var row = Pair(Row(14, Glyph(x.Item2, 20, Accent), T(x.Item1, 15.5, Ink, true)), Glyph("chevron_right", 15, InkMuted));
+            var row = Pair(Row(14, Glyph(x.Item2, 20, Accent), T(x.Item1, 16, Ink, true)), Glyph("chevron_right", 15, InkMuted));
             var card = SurfaceCard(row, 10, new(16, 14));
             var btn = Flat(card, () => Go(() => Browse(x.Item1, "IncludeItemTypes=" + x.Item3, true)), x.Item1, hoverFill: false);
             btn.PointerEntered += (_, _) => { card.Background = SurfaceHover; card.BorderBrush = HairlineStrong; };
