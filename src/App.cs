@@ -213,7 +213,7 @@ partial class MainWindow:Window
         RenderOptions.SetTextRenderingMode(root,mode);
         root.InvalidateVisual();
     }
-    const string BundledUiFont = "avares://Luma/assets/fonts#Inter, avares://Luma/assets/fonts#MiSans, Segoe UI, Microsoft YaHei UI";
+    const string BundledUiFont = "avares://Luma/assets/fonts/inter#Inter, avares://Luma/assets/fonts/misans#MiSans, Segoe UI, Microsoft YaHei UI";
     void ApplyPalette(){
         FontFamily=new FontFamily(vm.Db.Get("ui-font","自动")=="微软雅黑"
             ?"Microsoft YaHei UI, Segoe UI"
@@ -409,7 +409,7 @@ partial class MainWindow:Window
     int Rate=>int.Parse(vm.Db.Get("rate:"+Api.Account.Key,"0"));
     ComboBox Quality(Action? change){
         int[] rates=[0,20,10,5,2];
-        var c=new ComboBox{ItemsSource=rates.Select(x=>x==0?"原画":x+" Mbps").ToArray(),SelectedIndex=Array.IndexOf(rates,Rate),MinWidth=110};
+        var c=new ComboBox{ItemsSource=rates.Select(x=>x==0?"原画":x+" Mbps").ToArray(),SelectedIndex=Array.IndexOf(rates,Rate),MinWidth=110,FontSize=14};
         c.SelectionChanged+=(_,_)=>{if(c.SelectedIndex>=0){vm.Db.Put("rate:"+Api.Account.Key,rates[c.SelectedIndex].ToString());change?.Invoke();}};
         return c;
     }

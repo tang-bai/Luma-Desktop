@@ -964,7 +964,7 @@ partial class MainWindow
         {
             var q = query == "resume" ? ResumePath : Api.Query(allowFilters ? spec.Build(state.Values) : query);
             // Detail and playback fetch the full item independently.
-            var fields = query == Server.HistoryQuery ? "UserData" : "Genres,UserData,MediaStreams,ChildCount";
+            var fields = query == Server.HistoryQuery ? "UserData" : "Genres,UserData,MediaStreams,ChildCount,OriginalTitle,ProviderIds";
             return wall.Reset(q.Replace("Fields="+Server.Fields,"Fields="+fields));
         }
         var p = Stack(16, header, allowFilters ? FilterPanel(spec, state, count, Refresh, ct) : count, wall);
@@ -979,6 +979,9 @@ partial class MainWindow
             : "");
 
         await Refresh();
+        if(!ct.IsCancellationRequested&&!offlineView&&pageStyle.Rating&&wall.Total>0&&
+            parentId.Length>0&&spec.Kinds.Contains("Series"))
+            _=Scores.Preload(Api,parentId,ct);
     }
 
     Task<Item[]> Episodes(Item i) =>
@@ -1027,7 +1030,9 @@ partial class MainWindow
                 var hint=episode.UserData?.Played==true?"已观看":episode.Start>0?PosterProgress(episode.Start,episode.RunTimeTicks):"";
                 caption.Children.Add(T(string.Join("  ·  ",new[]{duration.TotalSeconds>0?$"{(int)duration.TotalMinutes}分{duration.Seconds}秒":"",hint}.Where(x=>x.Length>0)),14,Dim,false,2));
                 if(!Phone&&!string.IsNullOrWhiteSpace(episode.Overview))caption.Children.Add(T(episode.Overview,14,Dim,false,3));
-                var launch=Flat(Pair(cover,caption,"Auto,*"),()=>_=Safe(()=>StartItem(episode)),episode.Title);
+                if(episode.RottenTomatoesScore is int episodeScore)caption.Children.Add(T($"🍅 {episodeScore}%",13,Ink,true));
+                var launch=Flat(Pair(cover,caption,"Auto,*"),()=>_=Safe(()=>StartItem(episode)));
+                AutomationProperties.SetName(launch,episode.Title);
                 launch.Name="PlayEpisode";
                 if(Phone){
                     var detail=IconBtn("more_detail","单集详情",()=>OpenItem(episode),19);
@@ -1095,7 +1100,8 @@ partial class MainWindow
             var cards=new ScrollViewer{HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled};
             var cardRow=Row(14);cards.Content=cardRow;
             for(int index=0;index<seasons.Length;index++){
-                var season=seasons[index];
+                var seasonIndex=index;
+                var season=seasons[seasonIndex];
                 var art=new Grid{Width=220,Height=330,Background=Surface};
                 // Season tiles use the series primary poster. Episode artwork is
                 // usually a landscape still and becomes badly cropped here.
@@ -1110,7 +1116,7 @@ partial class MainWindow
                 label.Margin=new(0,8,0,0);
                 var tile=Stack(0,new Border{CornerRadius=new(12),ClipToBounds=true,Child=art},label);
                 tile.Width=220;tile.Margin=new(0,0,0,4);
-                var chooseTile=Flat(tile,()=>{choose.SelectedIndex=index;RenderSeason();},$"选择{label.Text}");
+                var chooseTile=Flat(tile,()=>choose.SelectedIndex=seasonIndex,$"选择{label.Text}");
                 cardRow.Children.Add(chooseTile);
             }
             var seasonHeading=Heading("季");
@@ -1326,18 +1332,13 @@ partial class MainWindow
         }
 
         // Compact tech & rating pills (neutral theme tokens + gold rating)
-        var badges = Row(7);
-        if (item.CommunityRating > 0)
-        {
-            var goldBg = Luma.Theme.WithAlpha(Color.Parse(light ? "#C78A00" : "#F5C451"), light ? (byte)28 : (byte)36);
-            var goldBorder = Luma.Theme.WithAlpha(Color.Parse(light ? "#C78A00" : "#F5C451"), 85);
-            badges.Children.Add(PillTag($"★ {item.CommunityRating:0.0}", RatingGold, goldBg, goldBorder, 12));
-        }
+        var badges = new WrapPanel();
         var info = PosterInfo.From(item.MediaStreams);
         foreach (var tag in new[] { info.Quality, info.Range, info.Codec }.Where(t => !string.IsNullOrEmpty(t)).Take(Phone ? 2 : 3))
             badges.Children.Add(PillTag(tag!, Ink, SurfaceHover, Hairline, 12));
-        if (badges.Children.Count > 0)
-            data.Children.Add(badges);
+        foreach (var badge in badges.Children) badge.Margin = new(0,0,7,4);
+        DetailScores(item,badges,ct);
+        data.Children.Add(badges);
 
         data.Margin = Phone ? new(14, 68, 0, 0) : new(26, 0, 0, 0);
         data.VerticalAlignment = VerticalAlignment.Center;
@@ -1577,7 +1578,6 @@ partial class MainWindow
                     IsHitTestVisible = false
                 });
                 var tsText = T(stamp, 12, Brushes.White, true);
-                tsText.FontFamily = new FontFamily("Segoe UI, Consolas");
                 var tsPill = new Border
                 {
                     Background = B("#B30B0C0F"),

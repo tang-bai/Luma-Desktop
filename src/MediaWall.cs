@@ -74,7 +74,7 @@ partial class MainWindow
         readonly List<int> rowStarts=new();
         readonly Dictionary<int,Control> markers=new();
         readonly Border timeline=new(){Width=2,IsHitTestVisible=false};
-        double gutter;
+        readonly double gutter;
         DateTime? Day(int index)=>historyEntries![index].PlayedAt?.LocalDateTime.Date;
         int RowOf(int index){
             if(!history||rowStarts.Count==0)return index/columns;
@@ -114,7 +114,7 @@ partial class MainWindow
                     day.Value.ToString(day.Value.Year==today.Year?"MM/dd":"yyyy/MM/dd");
                 var text=T(label,14,day==today?host.Accent:host.Dim,true);
                 text.TextAlignment=TextAlignment.Right;
-                text.Margin=new(0,0,12,0);
+                text.Margin=new(0,0,6,0);
                 var dot=new Border{Width=12,Height=12,CornerRadius=new(6),Background=host.Base,
                     BorderBrush=day==today?host.Accent:host.InkMuted,BorderThickness=new(2),
                     VerticalAlignment=VerticalAlignment.Center};
@@ -129,6 +129,8 @@ partial class MainWindow
         public MediaWall(MainWindow window,TextBlock label,Button downloads,bool history=false)
         {
             this.history=history;host=window; lifetime=host.page.Token; count=label; batch=downloads;
+            // Reserve 86 for yyyy/MM/dd plus the marker inset, dot and text margin.
+            gutter=history?118:0;
             if(history){timeline.Background=host.HairlineStrong;Children.Add(timeline);}
             Name="BrowseGrid"; Height=0; dense=host.vm.Db.Get("dense")=="1";
             status=host.SecondaryBtn("重试",Retry);
@@ -187,7 +189,6 @@ partial class MainWindow
             var oldColumns=columns;
             var top=Top();
             int anchor=StartOf((int)(Math.Max(0,top)/rowHeight));
-            if(history)gutter=width<560?94:112;
             double target=history?(dense?203:260):(host.Phone?(dense?104:136):(dense?138:176));
             columns=Math.Max(1,(int)Math.Round((width-gutter+Gap)/target));
             cardWidth=Math.Max(1,Math.Floor((width-gutter+Gap)/columns)-Gap);

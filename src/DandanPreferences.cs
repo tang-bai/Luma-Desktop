@@ -95,8 +95,8 @@ partial class MainWindow
             var enabled=new CheckBox{Name="DandanEnabled",IsChecked=enable||(current?.Enabled??true),Content="启用此来源"};
             var error=T("",13,StatusDanger,false,4);
             var form=Stack(9,T("名称",13,Dim),name,T("服务地址",13,Dim),root,
-                T("兼容接口可匿名使用。官方接口需要开发者凭证。",12.5,Dim,false,3),
-                id,secret,T("凭证由当前 Windows 用户加密保存。更换地址或 AppId 后需重新输入密钥。清空两项可改用匿名接口。",12.5,Dim,false,5),
+                T("兼容接口可匿名使用。官方接口需要开发者凭证。",13,Dim,false,3),
+                id,secret,T("凭证由当前 Windows 用户加密保存。更换地址或 AppId 后需重新输入密钥。清空两项可改用匿名接口。",13,Dim,false,5),
                 enabled,error);
             bool Submit(){
                 try{
@@ -163,14 +163,14 @@ partial class MainWindow
                         "删除",()=>Sources(config.Sources.Where((_,j)=>j!=index)))));
                 }
                 var label=Stack(4,T($"{index+1}    {source.Name}",15,Ink,true),
-                    T(local?"当前服务器 · 需要 Danmu 插件":source.IsDanmuApi?"danmu_api · "+new Uri(source.Root).GetLeftPart(UriPartial.Authority):source.Root,12.5,Dim,false,2));
+                    T(local?"当前服务器 · 需要 Danmu 插件":source.IsDanmuApi?"danmu_api · "+new Uri(source.Root).GetLeftPart(UriPartial.Authority):source.Root,13,Dim,false,2));
                 if(index>0)list.Children.Add(HairlineDivider());
                 Control controls=Phone?Stack(4,Pair(label,toggle),actions):Pair(label,Row(12,actions,toggle));
                 list.Children.Add(new Border{Padding=new(16,12),Child=controls});
             }
         }
         Control Option(string key,string title,string hint,bool value,Func<bool,DandanConfig> update)=>
-            new Border{Padding=new(16,14),Child=Pair(Stack(4,T(title,14.5,Ink,true),T(hint,12.5,Dim,false,4)),
+            new Border{Padding=new(16,14),Child=Pair(Stack(4,T(title,15,Ink,true),T(hint,13,Dim,false,4)),
                 Switch(key,title,value,on=>Save(update(on))))};
         async Task Stats(){
             try{
@@ -206,7 +206,7 @@ partial class MainWindow
         var credit=GhostBtn("弹弹play 开放弹幕网络  ↗",DandanWebsite);
         var body=Stack(14,header,T("按从上到下的顺序尝试已启用的来源。设置仅适用于当前服务器账户。",13,Dim,false,3),
             SurfaceCard(list,12,new(0)),self,SurfaceCard(options,12,new(0)),SurfaceCard(storage,12,new(16)),credit);
-        body.MaxWidth=800;
+        body.MaxWidth=840;
         ShowPage(body);
         await Stats();
     }

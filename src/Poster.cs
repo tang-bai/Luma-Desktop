@@ -51,6 +51,20 @@ partial class MainWindow
             IsHitTestVisible=false
         };
     }
+    static Border TomatoBadge(int score){
+        var tomato=new Grid{Width=14,Height=14,VerticalAlignment=VerticalAlignment.Center};
+        tomato.Children.Add(new Avalonia.Controls.Shapes.Ellipse{Margin=new(0,3,0,0),Fill=B("#FF493E")});
+        tomato.Children.Add(new Avalonia.Controls.Shapes.Path{
+            Data=Geometry.Parse("M7,3 L9,0 L9,3 L13,3 L9,5 L10,7 L7,5 L3,7 L5,4 L1,3 Z"),
+            Fill=B("#93DA65")});
+        var badge=new Border{
+            Background=B("#E6101217"),CornerRadius=new(6),Padding=new(6,3),
+            HorizontalAlignment=HorizontalAlignment.Right,IsHitTestVisible=false,
+            Child=Row(4,tomato,T($"{score}%",12,Brushes.White,true))
+        };
+        badge.SetValue(AutomationProperties.NameProperty,$"影评人好评率 {score}%");
+        return badge;
+    }
     static string Caption(Item i){
         string? duration=i.Type=="Series"&&i.ChildCount>0?i.ChildCount+" 季":i.RunTimeTicks>=600000000?$"{i.RunTimeTicks/600000000} 分钟":null;
         return string.Join(" · ",new[]{i.ProductionYear?.ToString(),i.Genres?.FirstOrDefault(),duration}.Where(x=>!string.IsNullOrEmpty(x)));
@@ -162,32 +176,34 @@ partial class MainWindow
         cover.Children.Add(click);
 
         var badges=Row(4);
-        Border StatusIcon(string path,IBrush fg,string label){
-            var icon=new Border{
-                CornerRadius=new(10),
-                Width=20,Height=20,
-                Background=B("#D90B0C0F"),
-                BorderBrush=B("#26FFFFFF"),
-                BorderThickness=new(1),
-                Child=Glyph(path,12,fg)
-            };
-            icon.SetValue(AutomationProperties.NameProperty,label);
-            badges.Children.Add(icon);
-            return icon;
-        }
         var goldBrush=B("#F5C451");
-        var favorite=StatusIcon("liked",goldBrush,"已收藏");
-        var watched=StatusIcon("done_detail",accent,"已观看");
+        var favorite=new Border{
+            CornerRadius=new(10),Width=20,Height=20,
+            Background=B("#D90B0C0F"),BorderBrush=B("#26FFFFFF"),BorderThickness=new(1),
+            Child=Glyph("liked",12,goldBrush)
+        };
+        var watched=new Border{
+            CornerRadius=new(8),Width=24,Height=24,
+            Background=B("#F5F5F7"),Child=HudIcon("poster_check",11,B("#141416"))
+        };
+        favorite.SetValue(AutomationProperties.NameProperty,"已收藏");
+        watched.SetValue(AutomationProperties.NameProperty,"已观看");
+        badges.Children.Add(favorite);
+        badges.Children.Add(watched);
         var topLabels=Row(3);
-        var rating=Row(3);
+        var cache=Scores;
+        var scores=new ScoreSet(item,cache.Options);
+        CancellationTokenSource? lookup=null;
+        var rating=Stack(3);
         var lowerLabels=Row(3);
         void DrawLabels(){
             topLabels.Children.Clear();rating.Children.Clear();lowerLabels.Children.Clear();
+            if(style.Rating)
+                foreach(var score in scores.List().Take(cache.Options.Count).Reverse())
+                    rating.Children.Add(ScoreBadge(score));
             if(mode=="关闭")return;
             if((!AndroidLayout||mode=="详细")&&style.Quality&&info.Quality!=null)topLabels.Children.Add(Chip(info.Quality,"#F3F4F6","#CC0B0C0F","#24FFFFFF"));
             if(style.Quality&&info.Range!=null)topLabels.Children.Add(Chip(info.Range,"#16120A","#E6F0C55E","#33FFFFFF"));
-            if(style.Rating&&item.CommunityRating>0)rating.Children.Add(Chip($"★ {item.CommunityRating:0.0}","#F5C451","#CC0B0C0F","#40F5C451"));
-            if(item.RottenTomatoesScore is int rt)rating.Children.Add(Chip($"🍅 {rt}%","#FF6347","#CC0B0C0F","#40FF6347"));
             if(mode=="详细"){
                 if(style.Audio&&info.Audio!=null)topLabels.Children.Add(Chip(info.Audio,"#64B8AE","#CC0B0C0F","#3364B8AE"));
                 if(style.Audio&&!string.IsNullOrEmpty(info.Languages))lowerLabels.Children.Add(Chip(info.Languages,"#E5E7EB","#CC0B0C0F","#24FFFFFF"));
@@ -360,6 +376,7 @@ partial class MainWindow
         void Update(){
             if(mode!=pageMode||style!=pageStyle){
                 mode=pageMode;style=pageStyle;
+                StartLookup();
                 title.Text=CardTitle();
                 title.IsVisible=style.Title;
                 DrawLabels();
@@ -371,6 +388,7 @@ partial class MainWindow
             progress.IsVisible=style.Progress&&remaining.Length>0;
             if(progress.IsVisible)progress.Value=100d*user.PlaybackPositionTicks/item.RunTimeTicks!.Value;
             var caption=mode=="关闭"?item.ProductionYear?.ToString()??"":Caption(item);
+            bottom.Margin=new(6,6,6,progress.IsVisible?12:6);
             if(AndroidLayout&&wide){
                 remainingBadge.IsVisible=progress.IsVisible;
                 if(progress.IsVisible){
@@ -391,14 +409,38 @@ partial class MainWindow
             like.IsEnabled=done.IsEnabled=!state.Busy;
             Hint(play,PlayLabel());Hint(like,FavoriteLabel());Hint(done,WatchedLabel());
             var details=string.Join("\n",new[]{item.Title,item.Meta,remaining,
+                string.Join("   ",scores.List().Where(s=>s.Source!="local").Select(s=>scoreNames[s.Source]+" "+s.Number+(s.Via=="MDBList"?" (Data via MDBList)":""))),
                 string.Join("   ",new[]{info.Quality,info.Range,info.Codec,info.Audio,info.Languages}.Where(s=>!string.IsNullOrEmpty(s)))}
                 .Where(s=>!string.IsNullOrEmpty(s)));
             ToolTip.SetTip(title,details);
             ToolTip.SetTip(click,style.Title?null:details);
             FitLabels();
         }
-        stack.AttachedToVisualTree+=(_,_)=>{state.Changed+=Update;Update();};
-        stack.DetachedFromVisualTree+=(_,_)=>state.Changed-=Update;
+        async Task LoadScores(CancellationToken token){
+            try{
+                await cache.Load(item,values=>{
+                    if(token.IsCancellationRequested)return;
+                    scores.Merge(values);
+                    DrawLabels();
+                    Update();
+                },token,ct);
+            }catch(OperationCanceledException){}
+        }
+        void StartLookup(){
+            lookup?.Cancel();
+            lookup?.Dispose();
+            lookup=null;
+            if(!style.Rating||offlineView||ct.IsCancellationRequested)return;
+            lookup=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _=LoadScores(lookup.Token);
+        }
+        stack.AttachedToVisualTree+=(_,_)=>{state.Changed+=Update;Update();StartLookup();};
+        stack.DetachedFromVisualTree+=(_,_)=>{
+            state.Changed-=Update;
+            lookup?.Cancel();
+            lookup?.Dispose();
+            lookup=null;
+        };
 
         // Attach the context menu to the entire card, including title and hover actions.
         void PopulateMenu(){
@@ -446,6 +488,7 @@ partial class MainWindow
         stack.Rebind=(next,date)=>{
             menu.ItemsSource=null;
             item=next;
+            scores=new ScoreSet(next,cache.Options);
             state=PosterStatus(next);
             info=PosterInfo.From(next.MediaStreams);
             historyEpisode=history&&next.Type=="Episode";

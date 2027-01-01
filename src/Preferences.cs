@@ -679,7 +679,7 @@ partial class MainWindow
             BorderThickness=new(1),
             CornerRadius=new(8),
             Padding=new(12,8),
-            Child=Pair(T("当前选择",12,InkMuted),selectedLabel)
+            Child=Pair(T("当前选择",13,InkMuted),selectedLabel)
         };
         var bodyContent=Stack(14,swatches,caption);
         PrefDialog("主题色",bodyContent,"确定",()=>{vm.Db.Put("accent",selected);refresh();},()=>UpdateSelection(defaultHex));
@@ -694,9 +694,10 @@ partial class MainWindow
             ItemsSource=new[]{"关闭","标准","详细"},
             SelectedItem=PosterMode,
             MinWidth=104,
+            FontSize=14,
             Name="PosterMode"
         };
-        CheckBox Flag(string text,bool value)=>new(){Content=text,IsChecked=value,FontSize=13,MinHeight=32};
+        CheckBox Flag(string text,bool value)=>new(){Content=text,IsChecked=value,FontSize=14,MinHeight=32};
         var title=Flag("片名",prefs.Title);
         var subtitle=Flag("年份与副标题",prefs.Subtitle);
         var progress=Flag("播放进度",prefs.Progress);
@@ -720,14 +721,14 @@ partial class MainWindow
             Child=child
         };
         var form=Stack(12,
-            SubCard(Stack(6,T("海报信息",12,Dim,true),Group(title,subtitle,progress,watched,favorite))),
+            SubCard(Stack(6,T("海报信息",13,Dim,true),Group(title,subtitle,progress,watched,favorite))),
             SubCard(Stack(10,
-                Pair(T("媒体标签",13,Ink,true),mode),
+                Pair(T("媒体标签",14,Ink,true),mode),
                 HairlineDivider(),
                 Group(rating,quality,audio,age))),
-            T("详细模式可显示音轨和分级。空间不足时优先保留观看状态和评分。",12,InkMuted,false,4));
+            T("详细模式可显示音轨和分级。空间不足时优先保留观看状态和评分。",13,InkMuted,false,4));
         void Enable(){
-            rating.IsEnabled=quality.IsEnabled=mode.SelectedIndex>0;
+            quality.IsEnabled=mode.SelectedIndex>0;
             audio.IsEnabled=age.IsEnabled=mode.SelectedIndex==2;
         }
         Enable();mode.SelectionChanged+=(_,_)=>Enable();
@@ -758,14 +759,14 @@ partial class MainWindow
         };
         avatar.Margin=new(0,0,14,0);
         var switchBtn=SecondaryBtn("切换服务器",Accounts);
-        switchBtn.FontSize=13;
-        switchBtn.Padding=new(14,7);
+        switchBtn.FontSize=14;
+        switchBtn.Padding=new(16,8);
         var accountCard=SurfaceCard(
-            Pair(Pair(avatar,Stack(3,T(Api.Account.Name,16,Ink,true),T(Api.Account.Root,12,Dim)),"Auto,*"),switchBtn),
+            Pair(Pair(avatar,Stack(3,T(Api.Account.Name,17,Ink,true),T(Api.Account.Root,13,Dim)),"Auto,*"),switchBtn),
             12,new(18,14));
 
         var p=Stack(0,header,accountCard);
-        p.MaxWidth=800;
+        p.MaxWidth=840;
 
         void Refresh()
         {
@@ -787,8 +788,8 @@ partial class MainWindow
 
         void Section(string s)
         {
-            var label=T(s,12,InkMuted,true);
-            label.Margin=new(6,18,0,8);
+            var label=T(s,13,InkMuted,true);
+            label.Margin=new(6,20,0,8);
             p.Children.Add(label);
             sectionRows=Stack(0);
             var card=SurfaceCard(sectionRows,12,new(0));
@@ -801,25 +802,25 @@ partial class MainWindow
             var host=sectionRows??p;
             if(sectionRows!=null&&sectionRows.Children.Count>0){
                 var sep=HairlineDivider();
-                sep.Margin=new(60,0,16,0);
+                sep.Margin=new(66,0,18,0);
                 sectionRows.Children.Add(sep);
             }
             var iconColor=danger?StatusDanger:Ink;
             var iconBadge=new Border{
-                Width=30,Height=30,CornerRadius=new(8),Margin=new(0,0,14,0),
+                Width=34,Height=34,CornerRadius=new(9),Margin=new(0,0,14,0),
                 Background=danger?Luma.Theme.WithAlpha(Color.Parse("#EF4444"),light?(byte)20:(byte)28):(light?B("#0A000000"):B("#0EFFFFFF")),
                 VerticalAlignment=VerticalAlignment.Center,
-                Child=Glyph(symbol,16,iconColor)
+                Child=Glyph(symbol,17,iconColor)
             };
-            var labelStack=Stack(2,T(text,14,danger?StatusDanger:Ink,weight:FontWeight.Medium));
-            if(description!=null)labelStack.Children.Add(T(description,12,Dim,false,3));
+            var labelStack=Stack(3,T(text,15,danger?StatusDanger:Ink,weight:FontWeight.Medium));
+            if(description!=null)labelStack.Children.Add(T(description,13,Dim,false,3));
             var line=Pair(Pair(iconBadge,labelStack,"Auto,*"),trailing);
-            line.MinHeight=32;
+            line.MinHeight=36;
 
             if(clicked==null){
-                host.Children.Add(new Border{Padding=new(16,13),Child=line});
+                host.Children.Add(new Border{Padding=new(18,14),Child=line});
             }else{
-                var rowBorder=new Border{Background=Brushes.Transparent,Padding=new(16,13),Child=line};
+                var rowBorder=new Border{Background=Brushes.Transparent,Padding=new(18,14),Child=line};
                 var row=new Button{
                     Content=null,
                     Background=Brushes.Transparent,
@@ -842,7 +843,7 @@ partial class MainWindow
 
         ComboBox Options(string[] values,string currentValue,string key)
         {
-            var choice=new ComboBox{ItemsSource=values,SelectedItem=currentValue,MinWidth=124,FontSize=13};
+            var choice=new ComboBox{ItemsSource=values,SelectedItem=currentValue,MinWidth=132,FontSize=14};
             choice.SelectionChanged+=(_,_)=>{
                 if(choice.SelectedItem is string value&&vm.Db.Get(key)!=value){
                     vm.Db.Put(key,value);
@@ -863,7 +864,7 @@ partial class MainWindow
             Background=Accent,
             BorderBrush=HairlineStrong,BorderThickness=new(1)
         };
-        Setting("palette","主题色",Row(10,T(vm.Db.Get("accent",Luma.Theme.DefaultAccentHex(light)).ToUpperInvariant(),12,InkMuted),swatchDot,Chevron()),()=>ChooseAccent(Refresh));
+        Setting("palette","主题色",Row(10,T(vm.Db.Get("accent",Luma.Theme.DefaultAccentHex(light)).ToUpperInvariant(),13,InkMuted),swatchDot,Chevron()),()=>ChooseAccent(Refresh));
         Setting("moon","夜间模式",Options(["跟随系统","浅色","深色"],vm.Db.Get("theme","深色"),"theme"));
         Setting("font","界面字体",Options(["自动","微软雅黑"],vm.Db.Get("ui-font","自动"),"ui-font"),null,
             "自动优先使用内置 Inter + MiSans 静态字重字体，也可切换为系统微软雅黑。");
@@ -874,11 +875,14 @@ partial class MainWindow
             "控制页面切换、弹窗动效和首页自动轮播，关闭后仍可手动切换。");
         if(connected){
             Section("海报墙");
+            Setting("poster","评分来源与排序",Chevron(),()=>RatingSettings(Refresh),
+                "Bangumi、MyAnimeList、烂番茄和 IMDb，可按内容类型分别排序。");
             Setting("poster","海报样式",Chevron(),()=>PosterSettings(Refresh),
                 "自定义片名、播放进度、角标和媒体标签。也可以右键点击海报调整。");
 
             Section("播放");
-            Setting("speed","默认清晰度",Quality(null));
+            var q=Quality(null);q.MinWidth=132;
+            Setting("speed","默认清晰度",q);
             Setting("skip","跳过片头片尾",Chevron(),()=>SegmentSettings(Refresh),SegmentSummary);
             Setting("danmaku","自动载入弹幕",Options(["关闭","开启"],vm.Db.Get("danmu-auto:"+Api.Account.Key,"关闭"),"danmu-auto:"+Api.Account.Key),null,
                 "按来源优先级加载。仍可在播放器中手动导入本地弹幕。");
@@ -886,15 +890,15 @@ partial class MainWindow
                 "管理 Jellyfin、弹弹play 和兼容接口，调整顺序或清理缓存。");
             Setting("keyboard","播放快捷键",Chevron(),()=>PrefDialog("播放快捷键",
                 Stack(8,
-                    Pair(T("空格",13,Ink,true),T("暂停或继续",13,Dim)),
-                    Pair(T("← / →",13,Ink,true),T("快退或快进 10 秒",13,Dim)),
-                    Pair(T("↑ / ↓",13,Ink,true),T("调节音量",13,Dim)),
-                    Pair(T("M",13,Ink,true),T("静音",13,Dim)),
-                    Pair(T("F",13,Ink,true),T("全屏",13,Dim)),
-                    Pair(T("N",13,Ink,true),T("下一集",13,Dim)),
-                    Pair(T("D",13,Ink,true),T("弹幕面板",13,Dim)),
-                    Pair(T("P",13,Ink,true),T("播放设置",13,Dim)),
-                    Pair(T("Esc",13,Ink,true),T("返回",13,Dim))),"知道了",()=>{}));
+                    Pair(T("空格",14,Ink,true),T("暂停或继续",14,Dim)),
+                    Pair(T("← / →",14,Ink,true),T("快退或快进 10 秒",14,Dim)),
+                    Pair(T("↑ / ↓",14,Ink,true),T("调节音量",14,Dim)),
+                    Pair(T("M",14,Ink,true),T("静音",14,Dim)),
+                    Pair(T("F",14,Ink,true),T("全屏",14,Dim)),
+                    Pair(T("N",14,Ink,true),T("下一集",14,Dim)),
+                    Pair(T("D",14,Ink,true),T("弹幕面板",14,Dim)),
+                    Pair(T("P",14,Ink,true),T("播放设置",14,Dim)),
+                    Pair(T("Esc",14,Ink,true),T("返回",14,Dim))),"知道了",()=>{}));
 
             Section("下载与存储");
             Setting("download","离线下载",Chevron(),()=>Go(DownloadPage),"管理下载任务和已保存的影片");
@@ -913,7 +917,7 @@ partial class MainWindow
 
         }
         Section("关于");
-        Setting("info","Luma Desktop",T(Server.AppVersion,13,InkMuted));
+        Setting("info","Luma Desktop",T(Server.AppVersion,14,InkMuted));
         Setting("danmaku","弹弹play 开放弹幕网络",Chevron(),DandanWebsite,"感谢弹弹play 提供弹幕服务  ·  www.dandanplay.com");
         Setting("chapters","第三方许可与分发声明",Chevron(),ShowLicensesDialog,
             "查看本应用授权、libmpv / FFmpeg / .NET 等组件清单与源码获取方式");
@@ -942,7 +946,7 @@ partial class MainWindow
             IsReadOnly = true,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
+            FontSize = 13,
             Background = InputBg,
             Foreground = Ink,
             BorderBrush = Hairline,

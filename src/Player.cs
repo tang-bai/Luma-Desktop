@@ -1163,7 +1163,8 @@ partial class MainWindow
             if(shownPause!=paused){
                 shownPause=paused;
                 face.Data=paused?playShape:pauseShape;
-                face.Margin=paused?new Thickness(3,0,0,0):default;
+                // Shift the triangle's visual center without changing the button layout.
+                face.RenderTransform=paused?new TranslateTransform(3,0):null;
             }
             if(offline||conflict)shownBuffering=null;
             else{

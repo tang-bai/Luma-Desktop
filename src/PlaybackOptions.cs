@@ -101,14 +101,13 @@ partial class MainWindow
                 if(range.Property=="audio-delay"){
                     content.Children.Add(SectionDivider());
                     content.Children.Add(SectionHeader("同步",6));
-                    content.Children.Add(T("负值提前，正值推迟",11.5,B("#9CA3AF")));
+                    content.Children.Add(T("负值提前，正值推迟",12,B("#9CA3AF")));
                 }
                 if(range.Property=="sub-scale"){
                     content.Children.Add(SectionDivider());
                     content.Children.Add(SectionHeader("字幕",6));
                 }
-                var readout=T("",12.5,B("#E5E7EB"));
-                readout.FontFamily="Segoe UI";
+                var readout=T("",12,B("#E5E7EB"));
                 readout.Width=56;
                 readout.TextAlignment=TextAlignment.Right;
                 readout.HorizontalAlignment=HorizontalAlignment.Right;

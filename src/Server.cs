@@ -45,24 +45,14 @@ record Item(string Id,string Name,string Type,string? Overview,int? ProductionYe
     string[]? BackdropImageTags,Dictionary<string,string>? ImageTags,string? ParentBackdropItemId,
     string[]? Genres,Person[]? People,string? SeriesId,string? SeasonId, Track[]? MediaStreams=null,string? OfficialRating=null,int? ChildCount=null,string? OriginalTitle=null,string? CollectionType=null, Dictionary<string,string>? ProviderIds=null,Person[]? Studios=null,Chapter[]? Chapters=null)
 {
-    public int? RottenTomatoesScore
-    {
-        get
-        {
-            if (ProviderIds is null) return null;
-            foreach (var key in new[] { "RottenTomatoes", "rotten tomatoes", "Tomatometer" })
-            {
-                if (!ProviderIds.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) continue;
-                var value = raw.Trim().TrimEnd('%');
-                if (int.TryParse(value, out var score) && score is >= 0 and <= 100) return score;
-            }
-            return null;
-        }
-    }
+    public double? CriticRating { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? RottenTomatoesScore => CriticRating is >= 0 and <= 100
+        ? (int)Math.Round(CriticRating.Value, MidpointRounding.AwayFromZero) : null;
     public long Start => UserData?.PlaybackPositionTicks??0;
     public string Title => Type=="Episode"?$"{SeriesName} · S{ParentIndexNumber:00} E{IndexNumber:00}  {Name}":Name;
     public string Meta => string.Join("   ·   ",new[]{CommunityRating is >0?$"★ {CommunityRating:0.0}":null,
-        ProductionYear?.ToString(),RunTimeTicks>0?$"{RunTimeTicks/600000000} 分钟":null,Genres==null?null:string.Join(" / ",Genres.Take(3))}.Where(s=>!string.IsNullOrEmpty(s)));
+        RottenTomatoesScore is int score ? $"🍅 {score}%" : null, ProductionYear?.ToString(),RunTimeTicks>0?$"{RunTimeTicks/600000000} 分钟":null,Genres==null?null:string.Join(" / ",Genres.Take(3))}.Where(s=>!string.IsNullOrEmpty(s)));
 }
 record Page(Item[] Items,int TotalRecordCount);
 record Track(int Index,string Type,bool IsExternal,string? DisplayTitle,string? DeliveryUrl,string? Codec,int? Width=null,int? Height=null,string? VideoRange=null,string? VideoRangeType=null,string? Language=null,int? Channels=null,bool IsDefault=false);
@@ -129,7 +119,7 @@ class Server : IDisposable
     public async Task<Page> HistoryPage(HistoryEntry[] ids,int start,int limit,CancellationToken ct=default){
         var slice=ids.Skip(start).Take(limit).Select(entry=>entry.Id).ToArray();
         if(slice.Length==0)return new([],ids.Length);
-        var items=await List($"Items?UserId={U}&Recursive=true&Fields=Genres,UserData,MediaStreams,ChildCount&Ids="+string.Join(',',slice),ct);
+        var items=await List($"Items?UserId={U}&Recursive=true&Fields=Genres,UserData,MediaStreams,ChildCount,OriginalTitle,ProviderIds&Ids="+string.Join(',',slice),ct);
         var byId=items.ToDictionary(x=>x.Id);
         // A removed item invalidates offsets. Retry with a fresh history snapshot.
         if(slice.Any(id=>!byId.ContainsKey(id)))throw new InvalidDataException("History changed");
@@ -142,7 +132,7 @@ class Server : IDisposable
         // progress for the rest of a playback session. An exact ID list reads the
         // persisted user state, including rewinds and the zero position after EOF.
         try{
-            var page=await Get<Page>(ItemLookup(U,id,Fields+",People,Studios,ProviderIds,Chapters"));
+            var page=await Get<Page>(ItemLookup(U,id,Fields+",People,Studios,Chapters"));
             if(page.Items is [var item]&&string.Equals(item.Id,id,StringComparison.OrdinalIgnoreCase))return item;
         }catch(HttpRequestException e) when(e.StatusCode is System.Net.HttpStatusCode.BadRequest
             or System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed){}

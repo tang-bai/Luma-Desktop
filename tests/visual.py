@@ -259,7 +259,7 @@ hooks=r'''
                     var choice=Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(this).OfType<ComboBox>().Single(c=>c.Items.Cast<object>().Contains("微软雅黑"));
                     choice.SelectedItem=face;
                     await Task.Delay(450);
-                    if(vm.Db.Get("ui-font")!=face||FontFamily.Name!=(face=="自动"?"Inter":"Microsoft YaHei UI")||(face=="自动"&&FontFamily.Key?.ToString().Contains("avares://Luma/assets/fonts#Inter")!=true))throw new Exception($"font selection ({FontFamily.Name})");
+                    if(vm.Db.Get("ui-font")!=face||FontFamily.Name!=(face=="自动"?"Inter":"Microsoft YaHei UI")||(face=="自动"&&FontFamily.Key?.ToString().Contains("avares://Luma/assets/fonts/inter#Inter")!=true))throw new Exception($"font selection ({FontFamily.Name})");
                 }
                 ComboBox FontMode()=>Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(this).OfType<ComboBox>().Single(c=>c.Items.Cast<object>().Contains("次像素"));
                 foreach(var mode in new[]{"次像素","关闭","灰度"}){
